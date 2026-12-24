@@ -2,6 +2,12 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
+## Unreleased
+
+### AI apps
+
+- **A page of search results no longer loses its last row and its cursor.** This could happen when `limit` was larger than the number of matches and the rows did not fit in one MCP result.
+
 ## 1.0.1
 
 ### Install

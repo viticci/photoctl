@@ -152,6 +152,31 @@ def test_an_oversized_cursor_page_is_asked_for_again_not_cut(monkeypatch, live_d
     assert "truncated" not in page
 
 
+def test_a_shorter_page_that_is_still_too_big_is_asked_for_again(monkeypatch, live_dispatcher):
+    """A read that reaches the end has no cursor. The shorter page has one, and can be too big with it."""
+    from photoctl.cli import build_parser
+
+    parser = build_parser()
+    total = 173
+    size = 0
+
+    def handler(request):
+        limit = parser.parse_args(request["argv"]).limit
+        page = {"items": [{"id": index, "name": "x" * size} for index in range(min(limit, total))]}
+        page["count"] = len(page["items"])
+        page["coverage"] = {"complete": limit >= total}
+        if limit < total:
+            page["nextCursor"] = f"{'c' * 240}-{limit}"
+        return ok_run(json.dumps(page))
+
+    with FakeCapabilityHost(handler) as fake:
+        fake.install(monkeypatch)
+        for size in range(500, 600, 4):
+            page = call(live_dispatcher, "photoctl_search", {"limit": 500})["structuredContent"]["result"]
+            assert "truncated" not in page, f"cut with rows of {size} characters"
+            assert page["nextCursor"].endswith(f"-{len(page['items'])}")
+
+
 @pytest.mark.parametrize("limits", [["--limit", "100", "--limit", "500"],
                                     ["--limit=100", "--limit=500"]])
 def test_repeated_limits_do_not_defeat_cursor_page_recovery(monkeypatch, live_dispatcher, limits):
