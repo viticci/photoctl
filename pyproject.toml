@@ -1,6 +1,6 @@
 [project]
 name = "photoctl"
-version = "1.2.0"
+version = "1.2.1"
 description = "Read-only Apple Photos CLI"
 requires-python = ">=3.13"
 license = "MIT"

@@ -2,7 +2,7 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
-## Unreleased
+## 1.2.1
 
 - **The uninstaller checks the commands folders before it removes anything.** If it can't write to `~/bin` or `~/.local/bin`, it says so and stops, and PhotoCTL keeps working. It used to remove the app first and then stop with an error.
 - **An upgrade finds the app in the folder you chose**, also when you chose your own `PREFIX`. It used to add a second app in `PREFIX/Applications`, which would need its own Photos access.
