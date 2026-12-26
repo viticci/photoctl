@@ -2,6 +2,13 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
+## 1.1.1
+
+- **Codex connections are found however they are written.** If you had edited Codex's settings and the entry read `[mcp_servers."photoctl"]`, with quotes, `photoctl mcp status` said Codex was not connected, and uninstalling left the entry behind.
+- `photoctl mcp config --format toml` works when the path to PhotoCTL contains an emoji. The settings it printed could not be read by Codex.
+- `photoctl duplicates --offset` names both of its limits, 0 and 1,000,000, when it refuses a number. It used to say that any number from 0 up was fine.
+- Repeated code was removed, with no change in what PhotoCTL does.
+
 ## 1.1.0
 
 ### AI apps

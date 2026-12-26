@@ -1,7 +1,7 @@
 {
   "name": "photoctl",
   "displayName": "PhotoCTL",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Read, search, preview, and export Apple Photos through PhotoCTL's local tools.",
   "author": { "name": "Federico Viticci", "url": "https://macstories.net" },
   "homepage": "https://github.com/viticci/photoctl#use-it-in-claude-code",
