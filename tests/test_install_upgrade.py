@@ -39,7 +39,9 @@ def staged_checkout(repo_root: Path, tmp_path: Path, failure: str | None = None)
     script = (repo_root / "install.sh").read_text().replace(
         'LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"',
         'LSREGISTER="/usr/bin/true"',
-    )
+    # The icon compiler can be silent for half a minute on a busy Mac, longer than
+    # in_terminal waits. CI's own install step runs the real one.
+    ).replace("xcrun actool", "/usr/bin/true actool")
     (source / "install.sh").write_text(script)
     for name in ("native/Package.swift", "native/Sources/PhotoCTLCapabilityHost/Info.plist",
                  "native/Sources/PhotoCTLCapabilityHost/Host.entitlements",

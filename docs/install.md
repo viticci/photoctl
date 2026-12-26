@@ -105,6 +105,13 @@ for name in photoctl pctl photos; do
 done
 ```
 
+If you build from source, also copy the record of how the host was signed to
+where 1.1.1 looks for it, or macOS can ask for Photos access again:
+
+```bash
+cp ~/Library/"Application Support"/PhotoCTL/.photoctl-capability-host-signing-identity ~/bin/
+```
+
 Then open **Install PhotoCTL** from the
 [1.1.1 disk image](https://github.com/viticci/photoctl/releases/tag/v1.1.1).
 Your settings, Photos access, and AI app connections stay, and the commands

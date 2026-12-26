@@ -93,8 +93,7 @@ class Mac:
     def tree(self) -> dict[str, tuple]:
         """Every path in the home, so "nothing changed" means nothing at all.
 
-        Compiled files count without their bytes: Python and actool write
-        different ones from the same source.
+        Compiled Python counts without its bytes, which differ from run to run.
         """
         found = {}
         for path in sorted(self.home.rglob("*")):
@@ -103,7 +102,7 @@ class Mac:
                 found[name] = ("link", os.readlink(path))
             else:
                 found[name] = ("folder",) if path.is_dir() else (
-                    path.stat().st_mode, b"" if path.suffix in (".pyc", ".car") else path.read_bytes())
+                    path.stat().st_mode, b"" if path.suffix == ".pyc" else path.read_bytes())
         return found
 
     def commands(self, folder: str) -> dict[str, str]:
@@ -245,13 +244,16 @@ def test_a_location_somebody_names_means_what_it_did(mac, variable, value, folde
     ok(mac.install(**{variable: str(mac.home / value)}))
     assert mac.commands(folder) == NEW
     assert not (mac.home / ".local").exists()
-    if value != "root":  # A later upgrade names nothing, and stays there.
-        ok(mac.install())
-        assert mac.commands(folder) == NEW
-        assert not (mac.home / ".local").exists()
-        ok(mac.uninstall())
-        assert mac.commands(folder) == {}
-        assert not (mac.home / SUPPORT).exists()
+    # A later upgrade names nothing, and stays there.
+    path = f"{mac.home}/{folder}" if value == "root" else ""
+    ok(mac.install(path=path))
+    assert mac.commands(folder) == NEW
+    assert not (mac.home / ".local").exists()
+    if value == "root":
+        assert (mac.home / "root/Applications" / APP).exists() and not (mac.home / "Applications").exists()
+    ok(mac.uninstall(path=path))
+    assert mac.commands(folder) == {}
+    assert not list(mac.home.rglob(APP)) and not list(mac.home.rglob("PhotoCTL"))
 
 
 @pytest.mark.parametrize("found_by", ["PATH", "a link in ~/bin"])

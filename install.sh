@@ -106,11 +106,20 @@ if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
     fi
     installed_support="${PHOTOCTL_SUPPORT_DIR:-$HOME/Library/Application Support/PhotoCTL}"
     recorded_bin="$(head -n 1 "$installed_support/commands-folder" 2>/dev/null || true)"
+    prefix_support="/Library/Application Support/PhotoCTL"
     IFS=: read -r -a path_folders <<< "${PATH:-}"
     for folder in "$recorded_bin" "$NEW_BIN" "$OLD_BIN" ${path_folders[@]+"${path_folders[@]}"}; do
         [[ "$folder" == /* ]] || continue
         launcher="$(readlink -f "$folder/photoctl" 2>/dev/null || true)"
-        is_launcher "$launcher" && grep -qF -- "$installed_support/python" "$launcher" || continue
+        is_launcher "$launcher" || continue
+        if ! grep -qF -- "$installed_support/python" "$launcher"; then
+            # An install with its own PREFIX: the launcher names its support folder.
+            library="$(sed -n "s|.*sys\.path\.insert(0, '\"'\"'\(/.*\)/python'\"'\"').*|\1|p" "$launcher")"
+            [[ "$library" == /*"$prefix_support" && -d "$library" ]] || continue
+            PREFIX="${library%"$prefix_support"}"
+            PHOTOCTL_APP_DIR="${PHOTOCTL_APP_DIR:-$PREFIX/Applications}"
+            PHOTOCTL_SUPPORT_DIR="$library"
+        fi
         [[ ! -L "$folder/photoctl" ]] || folder="$(dirname "$launcher")"
         # ~/bin that nobody chose is the old default, and moves.
         if [[ "$folder" == "$recorded_bin" || ! ( "$folder" -ef "$OLD_BIN" || "$folder" -ef "$NEW_BIN" ) ]]; then
