@@ -34,7 +34,7 @@ def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
     )
     monkeypatch.setattr("photoctl.onboard.detected_ids", lambda: ["claude-code", "grok-build"], raising=False)
     monkeypatch.setattr("photoctl.mcp.installers.detected_ids", lambda: ["claude-code", "grok-build"])
-    monkeypatch.setattr("photoctl.preferences.mcp_installed_clients", lambda: [])
+    monkeypatch.setattr("photoctl.mcp.installers.configured_ids", lambda: ["grok-build"])
     monkeypatch.setattr(
         "photoctl.mcp.tailscale.overview",
         lambda: {
@@ -54,6 +54,7 @@ def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
     payload = json.loads(capsys.readouterr().out)
     assert payload["mcp"]["status"] == "plan"
     assert payload["mcp"]["detected"] == ["claude-code", "grok-build"]
+    assert {item["id"]: item["already"] for item in payload["mcp"]["clients"]} == {"claude-code": False, "grok-build": True}
     assert payload["tailscale"]["status"] == "plan"
     assert payload["tailscale"]["configured"] is False
 
