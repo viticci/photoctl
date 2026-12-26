@@ -14,7 +14,7 @@ Everything goes through **PhotoCTL Capability Host**, a small signed app that ho
 
 You need macOS 14 or later. The download doesn't need Xcode, Homebrew, an Apple developer account, your own copy of Python, or an administrator password.
 
-**Download (recommended).** On a Mac with Apple silicon, download `PhotoCTL-arm64.dmg` from [Releases](https://github.com/viticci/photoctl/releases), open it, and double-click 'Install PhotoCTL'. It opens Terminal, checks that PhotoCTL is signed with my Developer ID and notarized by Apple, and installs PhotoCTL Capability Host in `~/Applications` and the `photoctl` command in `~/bin`. Then it walks you through setup: Photos access, optional selection access, and the AI apps you want to connect. The host keeps running in the background, so you never have to open it yourself.
+**Download (recommended).** On a Mac with Apple silicon, download `PhotoCTL-arm64.dmg` from [Releases](https://github.com/viticci/photoctl/releases), open it, and double-click 'Install PhotoCTL'. It opens Terminal, checks that PhotoCTL is signed with my Developer ID and notarized by Apple, and installs PhotoCTL Capability Host in `~/Applications` and the `photoctl` command in `~/.local/bin`. Then it walks you through setup: Photos access, optional selection access, and the AI apps you want to connect. The host keeps running in the background, so you never have to open it yourself.
 
 **Build it yourself.** You need Xcode 27 with the macOS 27 SDK and Python 3.13 or later. Those are build requirements; the result still runs on macOS 14.
 
@@ -26,10 +26,10 @@ cd photoctl
 
 If you have an Apple signing identity, the installer uses it. Without one, it signs the host ad hoc, which works but can make macOS ask for Photos access again after every rebuild. PhotoCTL hasn't been tested on Intel Macs yet. [Installation](docs/install.md) covers upgrades, custom locations, and where everything goes.
 
-Terminal doesn't search `~/bin` on a new Mac. If yours doesn't, setup offers to add the folder to your PATH, and `photoctl` works in the next Terminal window you open. If you said no and changed your mind, run the installer again, or add this line to `~/.zprofile` yourself:
+Terminal doesn't search `~/.local/bin` on a new Mac. If yours doesn't, setup offers to add the folder to your PATH, and `photoctl` works in the next Terminal window you open. If you said no and changed your mind, run the installer again, or add this line to `~/.zprofile` yourself:
 
 ```bash
-export PATH="$PATH:$HOME/bin"
+export PATH="$PATH:$HOME/.local/bin"
 ```
 
 ### Permissions

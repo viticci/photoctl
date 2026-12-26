@@ -62,8 +62,14 @@ def bin_dir() -> Path:
     if override:
         return Path(override).expanduser()
     prefix = os.environ.get("PREFIX", "").strip()
-    base = Path(prefix).expanduser() if prefix else home()
-    return base / "bin"
+    if prefix:
+        return Path(prefix).expanduser() / "bin"
+    # install.sh writes this when somebody chose another folder.
+    try:
+        recorded = (support_dir() / "commands-folder").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        recorded = ""
+    return Path(recorded) if recorded.startswith("/") else home() / ".local" / "bin"
 
 
 def cli_path() -> Path:

@@ -14,8 +14,9 @@ opens `Photos.sqlite`, and the host never calls PhotoKit write APIs.
 Prefer dedicated `photoctl_*` MCP tools when available. In Claude Code,
 names have the prefix `mcp__photoctl__`, or `mcp__plugin_photoctl_photoctl__`
 when they come from the PhotoCTL plugin. Otherwise resolve `photoctl` with
-`command -v photoctl`, falling back to `~/bin/photoctl`, and invoke the
-absolute path with `--json`. `pctl` and `photos` are human aliases.
+`command -v photoctl`, falling back to `~/.local/bin/photoctl`, then to
+`~/bin/photoctl` from before 1.2.0, and invoke the absolute path with
+`--json`. `pctl` and `photos` are human aliases.
 
 Use `photoctl_run` only for flags no dedicated tool takes, such as
 `--hidden`, `--local`, or `--in-cloud`. It accepts exact argv items, without

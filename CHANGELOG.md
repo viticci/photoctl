@@ -2,6 +2,16 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
+## 1.2.0
+
+- **The `photoctl` command is in `~/.local/bin`.** It was in `~/bin`. MailCTL, NotesCTL, PhotoCTL, and RemCTL now all install the same way: commands in `~/.local/bin`, and everything else in Application Support.
+- **You don't have to do anything.** Upgrading moves the command and leaves links in `~/bin`, so scripts, AI apps, and shell profiles that use the old path keep working. Photos access, your settings, and the service for your other devices stay as they are.
+- If you chose your own folder, PhotoCTL stays there.
+- Setup offers to add `~/.local/bin` to your PATH, and doesn't ask if `photoctl` already works.
+- The installer checks that a file is PhotoCTL's before replacing it. If another tool already has a `photoctl` in `~/.local/bin`, it stops before changing anything. If another tool has `pctl` or `photos`, it leaves them alone and goes on.
+- The Claude Code plugin finds PhotoCTL in either folder, so it works with older versions of the app too.
+- [Installation](docs/install.md#go-back-to-111) explains how to go back to 1.1.1.
+
 ## 1.1.1
 
 - **Codex connections are found however they are written.** If you had edited Codex's settings and the entry read `[mcp_servers."photoctl"]`, with quotes, `photoctl mcp status` said Codex was not connected, and uninstalling left the entry behind.

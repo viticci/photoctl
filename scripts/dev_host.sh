@@ -46,7 +46,10 @@ stop_host() {
 }
 
 identity() {
-    local marker="$HOME/bin/.photoctl-capability-host-signing-identity" marked=""
+    local name=".photoctl-capability-host-signing-identity" marked=""
+    local marker="$HOME/Library/Application Support/PhotoCTL/$name"
+    # Before 1.2.0 it was in ~/bin.
+    [[ -f "$marker" ]] || marker="$HOME/bin/$name"
     # A release install records the publisher's Developer ID. Only use a
     # marker this Mac can sign with, as install.sh does.
     if [[ -f "$marker" ]]; then

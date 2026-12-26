@@ -18,8 +18,10 @@ MCP connection if an earlier PhotoCTL setup added one. It preserves other
 servers and project-level connections. Start a new Claude Code session,
 then ask for two recent photos and a preview of one of them.
 
-The plugin uses `~/bin/photoctl`. If you installed elsewhere, set
-`PHOTOCTL_MCP_LAUNCHER` to your full launcher path before starting Claude Code.
+The plugin starts `~/.local/bin/photoctl`. If that isn't there, it tries
+`~/bin/photoctl`, where versions before 1.2.0 installed it, and then your
+PATH. If you installed elsewhere, set `PHOTOCTL_MCP_LAUNCHER` to your full
+launcher path before starting Claude Code. It wins over all three.
 The plugin follows [Claude Code's standard plugin format](https://code.claude.com/docs/en/plugins-reference).
 
 ## Updates

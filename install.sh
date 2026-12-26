@@ -25,7 +25,7 @@ Options:
 
 Environment:
   PREFIX                        Install root (default: $HOME)
-  PHOTOCTL_BIN_DIR              CLI directory (default: PREFIX/bin)
+  PHOTOCTL_BIN_DIR              CLI directory (default: ~/.local/bin, or PREFIX/bin with PREFIX)
   PHOTOCTL_APP_DIR              App directory (default: PREFIX/Applications)
   PHOTOCTL_LAUNCH_AGENT_DIR     LaunchAgent directory
   PHOTOCTL_SUPPORT_DIR          Application Support directory
@@ -33,6 +33,10 @@ Environment:
   PHOTOCTL_PYTHON               Python 3.13+ for the client launcher
   PHOTOCTL_CODESIGN_IDENTITY    Stable signing identity
   PHOTOCTL_SKIP_LAUNCHSERVICES  Isolated temp-prefix simulation only
+
+Without PREFIX or a directory above, an upgrade stays in the folders you
+chose before. Commands in ~/bin, the default before 1.2.0, move to
+~/.local/bin, and ~/bin keeps links to them.
 EOF
 }
 
@@ -49,13 +53,95 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# >>> Where PhotoCTL is. install.sh and uninstall.sh carry these same lines.
+# The commands are in ~/.local/bin. Before 1.2.0 they were in ~/bin.
+NEW_BIN="$HOME/.local/bin"
+OLD_BIN="$HOME/bin"
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+# Whether a file is the `photoctl` install.sh writes, not another tool's.
+is_launcher() {
+    [[ -f "$1" && ! -L "$1" ]] && LC_ALL=C grep -qF 'from photoctl.cli import main; raise SystemExit(main())' "$1" 2>/dev/null
+}
+
+# The same for a path that can also be a link: to our launcher, to `photoctl`
+# beside it, or to a default location that no longer has one.
+is_ours() {
+    local target
+    if is_launcher "$1"; then return 0; fi
+    [[ -L "$1" ]] || return 1
+    target="$(readlink "$1")"
+    if is_launcher "$(readlink -f "$1" 2>/dev/null)"; then return 0; fi
+    [[ ! -e "$1" ]] || return 1
+    case "$target" in
+        photoctl) [[ "$1" != */photoctl ]] ;;
+        "$NEW_BIN/photoctl"|"$OLD_BIN/photoctl"|"$NEW_BIN/${1##*/}"|"$OLD_BIN/${1##*/}") return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# A folder as it is written in a shell profile.
+path_entry() {
+    case "$1" in
+        "$NEW_BIN"|"$OLD_BIN") printf '%s' "\$HOME${1#"$HOME"}" ;;
+        *) printf '%s' "$1" | sed 's/[\\"$`]/\\&/g' ;;
+    esac
+}
+
+# With no commands folder named, use the installed copy's locations. The host's LaunchAgent has
+# the app and support folders. The support folder has a record of the commands
+# folder when somebody chose it; older versions kept none, so look in PATH too.
+BIN_NAMED=1
+if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
+    BIN_NAMED=0
+    installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$HOME/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
+    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
+    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
+    if [[ -z "${PHOTOCTL_APP_DIR:-}" && "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
+        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
+    fi
+    installed_support="$(/usr/bin/plutil -extract EnvironmentVariables.PHOTOCTL_SUPPORT_DIR raw -o - "$installed_agent" 2>/dev/null || true)"
+    if [[ -z "${PHOTOCTL_SUPPORT_DIR:-}" && "$installed_support" == /* && -d "$installed_support" ]]; then
+        PHOTOCTL_SUPPORT_DIR="$installed_support"
+    fi
+    installed_support="${PHOTOCTL_SUPPORT_DIR:-$HOME/Library/Application Support/PhotoCTL}"
+    recorded_bin="$(head -n 1 "$installed_support/commands-folder" 2>/dev/null || true)"
+    IFS=: read -r -a path_folders <<< "${PATH:-}"
+    for folder in "$recorded_bin" "$NEW_BIN" "$OLD_BIN" ${path_folders[@]+"${path_folders[@]}"}; do
+        [[ "$folder" == /* ]] || continue
+        launcher="$(readlink -f "$folder/photoctl" 2>/dev/null || true)"
+        is_launcher "$launcher" && grep -qF -- "$installed_support/python" "$launcher" || continue
+        [[ ! -L "$folder/photoctl" ]] || folder="$(dirname "$launcher")"
+        # ~/bin that nobody chose is the old default, and moves.
+        if [[ "$folder" == "$recorded_bin" || ! ( "$folder" -ef "$OLD_BIN" || "$folder" -ef "$NEW_BIN" ) ]]; then
+            PHOTOCTL_BIN_DIR="$folder"
+        fi
+        break
+    done
+fi
+PREFIX="${PREFIX:-}"
+if [[ -n "${PHOTOCTL_BIN_DIR:-}" ]]; then BIN_DIR="$PHOTOCTL_BIN_DIR"
+elif [[ -n "$PREFIX" ]]; then BIN_DIR="$PREFIX/bin"
+else BIN_DIR="$NEW_BIN"; fi
 PREFIX="${PREFIX:-$HOME}"
-BIN_DIR="${PHOTOCTL_BIN_DIR:-$PREFIX/bin}"
+# <<< Where PhotoCTL is.
 # The launcher replaces whatever is at this path, and a folder there (a
 # checkout cloned into ~/bin, say) would be deleted with everything in it.
 if [[ -d "$BIN_DIR/photoctl" && ! -L "$BIN_DIR/photoctl" ]]; then
-    echo "ERROR: $BIN_DIR/photoctl is a folder, and installing would delete it. Move it somewhere else, then run the installer again." >&2; exit 1
+    fail "$BIN_DIR/photoctl is a folder, and installing would delete it. Move it somewhere else, then run the installer again."
+elif [[ -e "$BIN_DIR/photoctl" || -L "$BIN_DIR/photoctl" ]] && ! is_ours "$BIN_DIR/photoctl"; then
+    fail "$BIN_DIR/photoctl belongs to something else, so nothing was changed. Move it somewhere else, then run the installer again."
 fi
+# The folder that keeps links for the commands installed before 1.2.0. Empty
+# when nothing of ours is there, or it's the same folder as the new one.
+LINK_DIR=""
+if [[ "$BIN_NAMED" == "0" && "$BIN_DIR" == "$NEW_BIN" && ! "$OLD_BIN" -ef "$NEW_BIN" ]] && is_ours "$OLD_BIN/photoctl"; then
+    LINK_DIR="$OLD_BIN"
+fi
+for folder in "$BIN_DIR" ${LINK_DIR:+"$LINK_DIR"}; do
+    while [[ ! -e "$folder" && "$folder" == /*/* ]]; do folder="$(dirname "$folder")"; done
+    [[ ! -d "$folder" || -w "$folder" ]] || fail "PhotoCTL can't write to $folder, so nothing was changed. Fix it with: sudo chown $(id -un) $(printf '%q' "$folder")"
+done
 if [[ "$FROM_SOURCE" == "1" && -n "$PREBUILT" ]]; then
     echo "Choose --from-source or --prebuilt, not both." >&2; exit 2
 fi
@@ -78,15 +164,16 @@ HOST_EXECUTABLE="$APP_PATH/Contents/MacOS/PhotoCTL Capability Host"
 AGENT_LABEL="net.macstories.photoctl.capability-host"
 AGENT_PATH="$LAUNCH_AGENT_DIR/$AGENT_LABEL.plist"
 SOCKET_PATH="$SUPPORT_DIR/capability-host.sock"
-IDENTITY_MARKER="$BIN_DIR/.photoctl-capability-host-signing-identity"
+IDENTITY_NAME=".photoctl-capability-host-signing-identity"
+IDENTITY_MARKER="$SUPPORT_DIR/$IDENTITY_NAME"
+BIN_RECORD="$SUPPORT_DIR/commands-folder"
+HTTP_AGENT_PATH="$LAUNCH_AGENT_DIR/net.macstories.photoctl.mcp-http.plist"
 SKIP_LAUNCHSERVICES="${PHOTOCTL_SKIP_LAUNCHSERVICES:-0}"
 UID_NUM="$(id -u)"
 for location in "$PREFIX" "$BIN_DIR" "$APP_DIR" "$LAUNCH_AGENT_DIR" "$SUPPORT_DIR" "$CONFIG_DIR"; do
     [[ "$location" == /* ]] || { echo "Install paths must be absolute: $location" >&2; exit 2; }
 done
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-
-fail() { echo "ERROR: $*" >&2; exit 1; }
 
 # `launchctl bootout` returns while the host is still shutting down, and
 # launchd will not load a label it still holds.
@@ -103,8 +190,7 @@ stop_host() {
 # tools share it: MailCTL's `mail` must not replace the Mac's own. uninstall.sh
 # removes this exact line.
 PATH_MARKER="# Added by PhotoCTL (install.sh --add-to-path)"
-PATH_ENTRY="$(printf '%s' "$BIN_DIR" | sed 's/[\\"$`]/\\&/g')"
-[[ "$BIN_DIR" != "$HOME/bin" ]] || PATH_ENTRY='$HOME/bin'
+PATH_ENTRY="$(path_entry "$BIN_DIR")"
 PATH_LINE="export PATH=\"\$PATH:$PATH_ENTRY\""
 case "${SHELL##*/}" in
     zsh) PROFILE="${ZDOTDIR:-$HOME}/.zprofile" ;;
@@ -120,15 +206,15 @@ case "${SHELL##*/}" in
     *) PROFILE="$HOME/.profile" ;;
 esac
 
-# Whether a line in the profile already adds BIN_DIR. Comments don't count: Oh
+# Whether a line in the profile already adds a folder. Comments don't count: Oh
 # My Zsh's default .zshrc has one that mentions $HOME/bin.
-profile_adds_bin_dir() {
+profile_adds() {
     local line folder
     [[ -f "$PROFILE" ]] || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
         line=" $line"; line="${line%%[[:space:]]#*}"
         [[ "$line" == *[Pp][Aa][Tt][Hh]* ]] || continue
-        for folder in "$BIN_DIR" "$PATH_ENTRY" "\${HOME}${BIN_DIR#"$HOME"}" "~${BIN_DIR#"$HOME"}"; do
+        for folder in "$1" "$(path_entry "$1")" "\${HOME}${1#"$HOME"}" "~${1#"$HOME"}"; do
             [[ "$line" != *"$folder" && "$line" != *"$folder"[]:\"\'\)\;[:space:]]* ]] || return 0
         done
     done < "$PROFILE"
@@ -197,11 +283,14 @@ print(path)'
 PYTHON="$("$PYTHON" -c "$STABLE_PYTHON")"
 fi
 
+# Other tools use these short names too: PocketCTL also has a pctl.
+ALIASES=()
 for alias_name in pctl photos; do
     alias_path="$BIN_DIR/$alias_name"
-    if [[ -e "$alias_path" || -L "$alias_path" ]]; then
-        [[ -L "$alias_path" && "$(readlink "$alias_path")" == "photoctl" ]] || \
-            fail "Refusing to replace unrelated alias path: $alias_path"
+    if [[ -e "$alias_path" || -L "$alias_path" ]] && ! is_ours "$alias_path"; then
+        echo "$alias_path belongs to something else, so PhotoCTL left it alone."
+    else
+        ALIASES+=("$alias_name")
     fi
 done
 
@@ -210,9 +299,16 @@ done
 # publisher's Developer ID there, and only the publisher can sign with that.
 # A marker this Mac holds no key for is ignored: it used to fail a contributor's
 # source build at its last step, after the whole host had compiled.
+# Before 1.2.0 it was in the commands folder. The newest is the last install's:
+# somebody can go back to an older version for a while.
 MARKED_IDENTITY=""
-if [[ -f "$IDENTITY_MARKER" && ! -L "$IDENTITY_MARKER" ]]; then
-    MARKED_IDENTITY="$(sed -n '1p' "$IDENTITY_MARKER")"
+MARKER=""
+for candidate in "$IDENTITY_MARKER" "$BIN_DIR/$IDENTITY_NAME" ${LINK_DIR:+"$LINK_DIR/$IDENTITY_NAME"}; do
+    [[ -f "$candidate" && ! -L "$candidate" ]] || continue
+    [[ -n "$MARKER" && ! "$candidate" -nt "$MARKER" ]] || MARKER="$candidate"
+done
+if [[ -n "$MARKER" ]]; then
+    MARKED_IDENTITY="$(sed -n '1p' "$MARKER")"
     if [[ -n "$MARKED_IDENTITY" ]] && ! security find-identity -v -p codesigning 2>/dev/null | grep -qF -- "$MARKED_IDENTITY"; then
         MARKED_IDENTITY=""
     fi
@@ -259,6 +355,8 @@ APP_STAGE="$(mktemp -d "$APP_DIR/.photoctl-app-stage.XXXXXX")"
 AGENT_STAGE="$(mktemp -d "$LAUNCH_AGENT_DIR/.photoctl-agent-stage.XXXXXX")"
 BUILD_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/photoctl-build.XXXXXX")"
 SUPPORT_STAGE="$(mktemp -d "$SUPPORT_DIR/.photoctl-stage.XXXXXX")"
+LINK_STAGE=""
+[[ -z "$LINK_DIR" ]] || LINK_STAGE="$(mktemp -d "$LINK_DIR/.photoctl-stage.XXXXXX")"
 PYTHON_STAGE="$SUPPORT_STAGE/python"
 JOURNAL="$BUILD_STAGE/publish-journal"
 TRANSACTION_ACTIVE=0
@@ -299,7 +397,7 @@ PY
     if [[ "$result" -ne 0 && "$HOST_STOPPED" == "1" && -f "$AGENT_PATH" ]]; then
         launchctl bootstrap "gui/$UID_NUM" "$AGENT_PATH" >/dev/null 2>&1 && echo "The previous version is back." >&2 || true
     fi
-    rm -rf -- "$BIN_STAGE" "$APP_STAGE" "$AGENT_STAGE" "$BUILD_STAGE" "$SUPPORT_STAGE"
+    rm -rf -- "$BIN_STAGE" "$APP_STAGE" "$AGENT_STAGE" "$BUILD_STAGE" "$SUPPORT_STAGE" ${LINK_STAGE:+"$LINK_STAGE"}
     exit "$result"
 }
 trap cleanup EXIT
@@ -366,9 +464,12 @@ chmod 755 "$BIN_STAGE/photoctl"
 ln -sfn photoctl "$BIN_STAGE/pctl"
 ln -sfn photoctl "$BIN_STAGE/photos"
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
-    printf '%s\n' "$SIGNING_IDENTITY" > "$BIN_STAGE/.photoctl-capability-host-signing-identity"
-    chmod 600 "$BIN_STAGE/.photoctl-capability-host-signing-identity"
+    printf '%s\n' "$SIGNING_IDENTITY" > "$SUPPORT_STAGE/$IDENTITY_NAME"
+elif [[ -n "$MARKER" ]]; then
+    cp "$MARKER" "$SUPPORT_STAGE/$IDENTITY_NAME"
 fi
+[[ ! -f "$SUPPORT_STAGE/$IDENTITY_NAME" ]] || chmod 600 "$SUPPORT_STAGE/$IDENTITY_NAME"
+[[ "$BIN_DIR" -ef "$NEW_BIN" ]] || printf '%s\n' "$BIN_DIR" > "$SUPPORT_STAGE/commands-folder"
 
 STAGED_AGENT="$AGENT_STAGE/$AGENT_LABEL.plist"
 AGENT_TEMPLATE="$SCRIPT_DIR/launchagent/net.macstories.photoctl.capability-host.plist"
@@ -387,6 +488,27 @@ PYAGENT
 chmod 644 "$STAGED_AGENT"
 plutil -lint "$STAGED_AGENT" >/dev/null
 
+# The service for other devices starts the command by its path. Only the path
+# changes; the restart after the install picks it up.
+STAGED_HTTP_AGENT="$AGENT_STAGE/net.macstories.photoctl.mcp-http.plist"
+if [[ "$BIN_NAMED" == "0" && "$BIN_DIR" == "$NEW_BIN" && -f "$HTTP_AGENT_PATH" ]]; then
+    "$PYTHON" -B -I -S - "$HTTP_AGENT_PATH" "$STAGED_HTTP_AGENT" "$HOME/bin/photoctl" "$BIN_DIR/photoctl" <<'PYHTTPAGENT'
+import plistlib, shutil, sys
+source, destination, old, new = sys.argv[1:]
+try:
+    with open(source, "rb") as handle:
+        agent = plistlib.load(handle)
+    moves = agent["ProgramArguments"][0] == old
+except (OSError, ValueError, LookupError, TypeError, plistlib.InvalidFileException):
+    moves = False
+if moves:
+    agent["ProgramArguments"][0] = new
+    with open(destination, "wb") as handle:
+        plistlib.dump(agent, handle, sort_keys=False)
+    shutil.copymode(source, destination)
+PYHTTPAGENT
+fi
+
 if [[ "$DRY_RUN" == "1" ]]; then
     echo "Dry run complete. Host built and signed; nothing was published."
     exit 0
@@ -404,14 +526,34 @@ echo "Publishing one transactional generation…"
 PAIRS="$BUILD_STAGE/publish-pairs"
 : > "$PAIRS"
 add_pair() { printf '%s\0%s\0' "$1" "$2" >> "$PAIRS"; }
+# An empty source takes the destination away.
+add_removal() { [[ ! -f "$1" && ! -L "$1" ]] || add_pair "" "$1"; }
 add_pair "$STAGED_APP" "$APP_PATH"
 add_pair "$STAGED_AGENT" "$AGENT_PATH"
 add_pair "$BIN_STAGE/photoctl" "$BIN_DIR/photoctl"
-add_pair "$BIN_STAGE/pctl" "$BIN_DIR/pctl"
-add_pair "$BIN_STAGE/photos" "$BIN_DIR/photos"
-if [[ -f "$BIN_STAGE/.photoctl-capability-host-signing-identity" ]]; then
-    add_pair "$BIN_STAGE/.photoctl-capability-host-signing-identity" "$IDENTITY_MARKER"
+for alias_name in ${ALIASES[@]+"${ALIASES[@]}"}; do
+    add_pair "$BIN_STAGE/$alias_name" "$BIN_DIR/$alias_name"
+done
+# Scripts, AI apps and PATH lines can name ~/bin, so the commands stay there as links.
+if [[ -n "$LINK_DIR" ]]; then
+    for name in photoctl pctl photos; do
+        is_ours "$LINK_DIR/$name" || continue
+        ln -s "$BIN_DIR/photoctl" "$LINK_STAGE/$name"
+        add_pair "$LINK_STAGE/$name" "$LINK_DIR/$name"
+    done
 fi
+[[ ! -f "$STAGED_HTTP_AGENT" ]] || add_pair "$STAGED_HTTP_AGENT" "$HTTP_AGENT_PATH"
+[[ ! -f "$SUPPORT_STAGE/$IDENTITY_NAME" ]] || add_pair "$SUPPORT_STAGE/$IDENTITY_NAME" "$IDENTITY_MARKER"
+if [[ -f "$SUPPORT_STAGE/commands-folder" ]]; then
+    add_pair "$SUPPORT_STAGE/commands-folder" "$BIN_RECORD"
+else
+    add_removal "$BIN_RECORD"
+fi
+# Before 1.2.0 these were in the commands folder. Nothing reads the first.
+for folder in "$BIN_DIR" ${LINK_DIR:+"$LINK_DIR"}; do
+    add_removal "$folder/.photoctl-capability-host-app"
+    add_removal "$folder/$IDENTITY_NAME"
+done
 add_pair "$PYTHON_STAGE/photoctl" "$PYTHON_LIB/photoctl"
 
 TRANSACTION_ACTIVE=1
@@ -440,7 +582,8 @@ with open(sys.argv[2], "x", encoding="utf-8") as journal:
         os.fsync(journal.fileno())
         if existed:
             os.replace(destination, backup)
-        os.replace(source, destination)
+        if source:
+            os.replace(source, destination)
 PY
 
 if [[ "$CAPABILITY_SIMULATION" != "1" ]]; then
@@ -505,6 +648,10 @@ echo "Installed:"
 echo "  CLI   $BIN_DIR/photoctl"
 echo "  Host  $APP_PATH"
 echo "  Agent $AGENT_PATH"
+if [[ -n "$LINK_DIR" ]]; then
+    echo
+    echo "The commands are in $BIN_DIR now. $LINK_DIR has links to them, so anything that uses the old path still works."
+fi
 echo
 echo "Start a new session in connected AI apps to load this version."
 echo "Grant Photos only to PhotoCTL Capability Host. Do not grant Photos to Terminal, Python, Codex, Claude, or Hermes."
@@ -514,10 +661,18 @@ echo "Grant Photos only to PhotoCTL Capability Host. Do not grant Photos to Term
 trap : INT
 # Which Terminal windows find `photoctl` by name: this one, new ones, or none.
 FOUND_IN=none
-if [[ ":$PATH:" == *":$BIN_DIR:"* ]]; then
-    FOUND_IN=this
-    [[ "$ADD_TO_PATH" != "1" ]] || echo "$BIN_DIR is already in this window's PATH, so $PROFILE was not changed."
-elif profile_adds_bin_dir; then
+IFS=: read -r -a path_folders <<< "$PATH"
+for folder in ${path_folders[@]+"${path_folders[@]}"}; do
+    # Any folder that has the command will do, such as ~/bin with its link.
+    if [[ "$folder/photoctl" -ef "$BIN_DIR/photoctl" ]]; then
+        FOUND_IN=this
+        [[ "$ADD_TO_PATH" != "1" ]] || echo "$folder is already in this window's PATH, so $PROFILE was not changed."
+        break
+    fi
+done
+if [[ "$FOUND_IN" == "this" ]]; then
+    :
+elif profile_adds "$BIN_DIR" || { [[ "$HOME/bin/photoctl" -ef "$BIN_DIR/photoctl" ]] && profile_adds "$HOME/bin"; }; then
     FOUND_IN=new
 else
     if [[ "$BOOTSTRAP" == "1" && "$ADD_TO_PATH" != "1" && -t 0 ]]; then

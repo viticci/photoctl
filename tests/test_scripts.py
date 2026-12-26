@@ -79,8 +79,9 @@ def test_the_environment_is_used_when_no_binary_is_passed(monkeypatch):
 def test_the_home_install_is_the_next_choice(monkeypatch, tmp_path):
     monkeypatch.delenv("PHOTOCTL_BIN", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    installed = _write_program(tmp_path / "bin" / "photoctl", "pass\n")
-    assert bench.resolve_binary(None) == str(installed)
+    for folder in ("bin", ".local/bin"):  # Before 1.2.0, then after.
+        installed = _write_program(tmp_path / folder / "photoctl", "pass\n")
+        assert bench.resolve_binary(None) == str(installed)
 
 
 def test_a_photoctl_on_the_path_is_the_last_choice(monkeypatch, tmp_path):

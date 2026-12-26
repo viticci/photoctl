@@ -97,7 +97,7 @@ them yet, and you can't connect PhotoCTL there.
 3. For **Command**, paste what this prints in Terminal:
 
    ```bash
-   echo "$HOME/bin/photoctl mcp serve"
+   echo "$HOME/.local/bin/photoctl mcp serve"
    ```
 
    If you installed PhotoCTL somewhere else, the **Command** line of

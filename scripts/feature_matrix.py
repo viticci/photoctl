@@ -957,9 +957,10 @@ def resolve_binary(explicit: str | None) -> str:
     env = os.environ.get("PHOTOCTL_BIN")
     if env:
         return env
-    home_bin = Path.home() / "bin" / "photoctl"
-    if home_bin.exists():
-        return str(home_bin)
+    for folder in (".local/bin", "bin"):
+        installed = Path.home() / folder / "photoctl"
+        if installed.exists():
+            return str(installed)
     found = shutil.which("photoctl")
     if found:
         return found
@@ -968,7 +969,7 @@ def resolve_binary(explicit: str | None) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Live read-only feature matrix")
-    parser.add_argument("--bin", help="photoctl binary (default: ~/bin/photoctl)")
+    parser.add_argument("--bin", help="photoctl binary (default: ~/.local/bin/photoctl)")
     parser.add_argument("--only", help="run only cases whose name contains this text")
     parser.add_argument("--json", dest="json_path", help="write the full report here")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)

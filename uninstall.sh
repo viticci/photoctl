@@ -25,8 +25,85 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# >>> Where PhotoCTL is. install.sh and uninstall.sh carry these same lines.
+# The commands are in ~/.local/bin. Before 1.2.0 they were in ~/bin.
+NEW_BIN="$HOME/.local/bin"
+OLD_BIN="$HOME/bin"
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+# Whether a file is the `photoctl` install.sh writes, not another tool's.
+is_launcher() {
+    [[ -f "$1" && ! -L "$1" ]] && LC_ALL=C grep -qF 'from photoctl.cli import main; raise SystemExit(main())' "$1" 2>/dev/null
+}
+
+# The same for a path that can also be a link: to our launcher, to `photoctl`
+# beside it, or to a default location that no longer has one.
+is_ours() {
+    local target
+    if is_launcher "$1"; then return 0; fi
+    [[ -L "$1" ]] || return 1
+    target="$(readlink "$1")"
+    if is_launcher "$(readlink -f "$1" 2>/dev/null)"; then return 0; fi
+    [[ ! -e "$1" ]] || return 1
+    case "$target" in
+        photoctl) [[ "$1" != */photoctl ]] ;;
+        "$NEW_BIN/photoctl"|"$OLD_BIN/photoctl"|"$NEW_BIN/${1##*/}"|"$OLD_BIN/${1##*/}") return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# A folder as it is written in a shell profile.
+path_entry() {
+    case "$1" in
+        "$NEW_BIN"|"$OLD_BIN") printf '%s' "\$HOME${1#"$HOME"}" ;;
+        *) printf '%s' "$1" | sed 's/[\\"$`]/\\&/g' ;;
+    esac
+}
+
+# With no commands folder named, use the installed copy's locations. The host's LaunchAgent has
+# the app and support folders. The support folder has a record of the commands
+# folder when somebody chose it; older versions kept none, so look in PATH too.
+BIN_NAMED=1
+if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
+    BIN_NAMED=0
+    installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$HOME/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
+    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
+    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
+    if [[ -z "${PHOTOCTL_APP_DIR:-}" && "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
+        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
+    fi
+    installed_support="$(/usr/bin/plutil -extract EnvironmentVariables.PHOTOCTL_SUPPORT_DIR raw -o - "$installed_agent" 2>/dev/null || true)"
+    if [[ -z "${PHOTOCTL_SUPPORT_DIR:-}" && "$installed_support" == /* && -d "$installed_support" ]]; then
+        PHOTOCTL_SUPPORT_DIR="$installed_support"
+    fi
+    installed_support="${PHOTOCTL_SUPPORT_DIR:-$HOME/Library/Application Support/PhotoCTL}"
+    recorded_bin="$(head -n 1 "$installed_support/commands-folder" 2>/dev/null || true)"
+    IFS=: read -r -a path_folders <<< "${PATH:-}"
+    for folder in "$recorded_bin" "$NEW_BIN" "$OLD_BIN" ${path_folders[@]+"${path_folders[@]}"}; do
+        [[ "$folder" == /* ]] || continue
+        launcher="$(readlink -f "$folder/photoctl" 2>/dev/null || true)"
+        is_launcher "$launcher" && grep -qF -- "$installed_support/python" "$launcher" || continue
+        [[ ! -L "$folder/photoctl" ]] || folder="$(dirname "$launcher")"
+        # ~/bin that nobody chose is the old default, and moves.
+        if [[ "$folder" == "$recorded_bin" || ! ( "$folder" -ef "$OLD_BIN" || "$folder" -ef "$NEW_BIN" ) ]]; then
+            PHOTOCTL_BIN_DIR="$folder"
+        fi
+        break
+    done
+fi
+PREFIX="${PREFIX:-}"
+if [[ -n "${PHOTOCTL_BIN_DIR:-}" ]]; then BIN_DIR="$PHOTOCTL_BIN_DIR"
+elif [[ -n "$PREFIX" ]]; then BIN_DIR="$PREFIX/bin"
+else BIN_DIR="$NEW_BIN"; fi
 PREFIX="${PREFIX:-$HOME}"
-BIN_DIR="${PHOTOCTL_BIN_DIR:-$PREFIX/bin}"
+# <<< Where PhotoCTL is.
+# Every folder with commands of ours: with no location named, both defaults too.
+BIN_DIRS=("$BIN_DIR")
+if [[ "$BIN_NAMED" == "0" ]]; then
+    for folder in "$NEW_BIN" "$OLD_BIN"; do
+        [[ "$folder" -ef "$BIN_DIR" || "$folder" == "$BIN_DIR" ]] || BIN_DIRS+=("$folder")
+    done
+fi
 APP_DIR="${PHOTOCTL_APP_DIR:-$PREFIX/Applications}"
 LAUNCH_AGENT_DIR="${PHOTOCTL_LAUNCH_AGENT_DIR:-$PREFIX/Library/LaunchAgents}"
 SUPPORT_DIR="${PHOTOCTL_SUPPORT_DIR:-$PREFIX/Library/Application Support/PhotoCTL}"
@@ -73,15 +150,19 @@ UID_NUM="$(id -u)"
 # removed below. Left behind, it kept sending tailnet requests to this Mac's
 # port 7364 after PhotoCTL was gone. The CLI knows the mount, so it goes
 # first, while the CLI is still here.
-if [[ "$SKIP_LAUNCHSERVICES" != "1" && -f "$BIN_DIR/photoctl" && -x "$BIN_DIR/photoctl" ]]; then
+COMMAND=""
+for folder in "${BIN_DIRS[@]}"; do
+    if [[ -z "$COMMAND" && -x "$folder/photoctl" ]] && is_ours "$folder/photoctl"; then COMMAND="$folder/photoctl"; fi
+done
+if [[ "$SKIP_LAUNCHSERVICES" != "1" && -n "$COMMAND" ]]; then
     if [[ "$DRY_RUN" == "1" ]]; then
         echo "would withdraw the Tailscale mount for the MCP endpoint, if there is one"
     else
         # Quiet when it works. When it fails, the reason was thrown away with
         # the output, and "fix the reported error" reported nothing.
-        if ! REMOTE_OUTPUT="$("$BIN_DIR/photoctl" mcp uninstall tailscale 2>&1)"; then
+        if ! REMOTE_OUTPUT="$("$COMMAND" mcp uninstall tailscale 2>&1)"; then
             printf '%s\n' "$REMOTE_OUTPUT" >&2
-            if "$BIN_DIR/photoctl" --version >/dev/null 2>&1; then
+            if "$COMMAND" --version >/dev/null 2>&1; then
                 echo "Nothing was uninstalled, because remote access could not be removed. Fix the error above, then run this uninstaller again." >&2
                 exit 1
             fi
@@ -122,42 +203,49 @@ fi
 remove_path "$AGENT_PATH"
 remove_path "$HTTP_AGENT_PATH"
 remove_path "$APP_PATH"
-if [[ -d "$BIN_DIR/photoctl" && ! -L "$BIN_DIR/photoctl" ]]; then
-    echo "left $BIN_DIR/photoctl in place: it is a folder, not the photoctl command"
-else
-    remove_path "$BIN_DIR/photoctl"
-fi
-if [[ -L "$BIN_DIR/pctl" && "$(readlink "$BIN_DIR/pctl")" == "photoctl" ]]; then
-    remove_path "$BIN_DIR/pctl"
-fi
-if [[ -L "$BIN_DIR/photos" && "$(readlink "$BIN_DIR/photos")" == "photoctl" ]]; then
-    remove_path "$BIN_DIR/photos"
-fi
-remove_path "$BIN_DIR/.photoctl-capability-host-app"
-remove_path "$BIN_DIR/.photoctl-capability-host-signing-identity"
-# install.sh --add-to-path put BIN_DIR in PATH. Other tools share the folder and
-# rely on the same line, so it goes only when nothing of theirs is left there.
+# Decide first: a link is ours because of the launcher it leads to.
+OURS=()
+for folder in "${BIN_DIRS[@]}"; do
+    for name in pctl photos photoctl; do
+        path="$folder/$name"
+        if is_ours "$path"; then
+            OURS+=("$path")
+        elif [[ "$name" == "photoctl" && -d "$path" ]]; then
+            echo "left $path in place: it is a folder, not the photoctl command"
+        elif [[ "$name" == "photoctl" && ( -e "$path" || -L "$path" ) ]]; then
+            echo "left $path in place: it is not PhotoCTL's"
+        fi
+    done
+    # Private files that were here before 1.2.0.
+    OURS+=("$folder/.photoctl-capability-host-app" "$folder/.photoctl-capability-host-signing-identity")
+done
+for path in "${OURS[@]}"; do remove_path "$path"; done
+# install.sh --add-to-path put the commands folder in PATH. Other tools share it
+# and rely on the same line, so it goes only when nothing of theirs is left there.
 PATH_MARKER="# Added by PhotoCTL (install.sh --add-to-path)"
-PATH_ENTRY="$(printf '%s' "$BIN_DIR" | sed 's/[\\"$`]/\\&/g')"
-[[ "$BIN_DIR" != "$HOME/bin" ]] || PATH_ENTRY='$HOME/bin'
+PATH_DIRS=("$BIN_DIR")
+[[ "$BIN_NAMED" == "1" ]] || PATH_DIRS+=("$NEW_BIN" "$OLD_BIN")
+for BIN_DIR in "${PATH_DIRS[@]}"; do
+PATH_ENTRY="$(path_entry "$BIN_DIR")"
+PATH_LINE="export PATH=\"\$PATH:$PATH_ENTRY\""
+FISH_LINE="fish_add_path --path --append \"$PATH_ENTRY\""
 # A dry run has removed nothing yet, so leave out the names removed above.
 # -H looks inside BIN_DIR when it is itself a link to a folder.
 OTHER_COMMANDS="$(find -H "$BIN_DIR" -mindepth 1 -maxdepth 1 ! -name .DS_Store 2>/dev/null || true)"
 if [[ "$DRY_RUN" == "1" ]]; then
-    OTHER_COMMANDS="$(grep -vE '/(photoctl|pctl|photos|\.photoctl-capability-host-(app|signing-identity))$' <<< "$OTHER_COMMANDS" || true)"
+    OTHER_COMMANDS="$(grep -vxF -f <(printf '%s\n' "${OURS[@]}") <<< "$OTHER_COMMANDS" || true)"
 fi
 if [[ -z "$OTHER_COMMANDS" ]]; then
     # All of them: the login shell and these variables can change after an install.
     for PROFILE in ${ZDOTDIR:+"$ZDOTDIR/.zprofile"} "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" \
         ${XDG_CONFIG_HOME:+"$XDG_CONFIG_HOME/fish/conf.d/photoctl.fish"} "$HOME/.config/fish/conf.d/photoctl.fish"; do
-        [[ -f "$PROFILE" ]] && grep -qxF "$PATH_MARKER" "$PROFILE" || continue
+        [[ -f "$PROFILE" ]] && grep -A 1 -xF "$PATH_MARKER" "$PROFILE" | grep -qxF -e "$PATH_LINE" -e "$FISH_LINE" || continue
         if [[ "$DRY_RUN" == "1" ]]; then
             echo "would remove PhotoCTL's PATH line from $PROFILE"
         else
             # Only the marker and the line below it. Writing into the file keeps
             # its owner, mode, and any link to a dotfiles folder.
-            KEPT="$(PATH_LINE="export PATH=\"\$PATH:$PATH_ENTRY\"" FISH_LINE="fish_add_path --path --append \"$PATH_ENTRY\"" \
-                MARKER="$PATH_MARKER" /usr/bin/awk '
+            KEPT="$(PATH_LINE="$PATH_LINE" FISH_LINE="$FISH_LINE" MARKER="$PATH_MARKER" /usr/bin/awk '
                 marked { marked = 0; if ($0 == ENVIRON["PATH_LINE"] || $0 == ENVIRON["FISH_LINE"]) next; print ENVIRON["MARKER"] }
                 $0 == ENVIRON["MARKER"] { marked = 1; next }
                 { print }
@@ -169,7 +257,10 @@ if [[ -z "$OTHER_COMMANDS" ]]; then
         fi
     done
 fi
+done
 remove_path "$SUPPORT_DIR/python"
+remove_path "$SUPPORT_DIR/.photoctl-capability-host-signing-identity"
+remove_path "$SUPPORT_DIR/commands-folder"
 remove_path "$SOCKET_PATH"
 if [[ -d "$SUPPORT_DIR" && -z "$(find "$SUPPORT_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
     remove_path "$SUPPORT_DIR"

@@ -2,7 +2,10 @@
   "mcpServers": {
     "photoctl": {
       "command": "sh",
-      "args": ["-c", "exec \"${PHOTOCTL_MCP_LAUNCHER:-$HOME/bin/photoctl}\" mcp serve"]
+      "args": [
+        "-c",
+        "[ -z \"$PHOTOCTL_MCP_LAUNCHER\" ] || exec \"$PHOTOCTL_MCP_LAUNCHER\" mcp serve; for cli in \"$HOME/.local/bin/photoctl\" \"$HOME/bin/photoctl\"; do [ -f \"$cli\" ] && [ -x \"$cli\" ] && exec \"$cli\" mcp serve; done; cli=\"$(command -v photoctl)\" && exec \"$cli\" mcp serve; echo \"PhotoCTL is not installed in ~/.local/bin or ~/bin and not on PATH; run its installer\" >&2; exit 127"
+      ]
     }
   }
 }

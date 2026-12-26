@@ -118,9 +118,10 @@ def resolve_binary(explicit: str | None) -> str:
     env = os.environ.get("PHOTOCTL_BIN")
     if env:
         return env
-    home_bin = Path.home() / "bin" / "photoctl"
-    if home_bin.exists():
-        return str(home_bin)
+    for folder in (".local/bin", "bin"):
+        installed = Path.home() / folder / "photoctl"
+        if installed.exists():
+            return str(installed)
     found = shutil.which("photoctl")
     if found:
         return found
@@ -227,7 +228,7 @@ def format_table(results: list[Result]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PhotoCTL latency benchmark (read-only)")
-    parser.add_argument("--bin", help="photoctl binary (default: ~/bin/photoctl)")
+    parser.add_argument("--bin", help="photoctl binary (default: ~/.local/bin/photoctl)")
     parser.add_argument("--reps", type=int, default=DEFAULT_REPS, help="samples per case")
     parser.add_argument("--json", dest="json_path", help="write the full report here")
     parser.add_argument("--cold", action="store_true", help="restart the host before each group")

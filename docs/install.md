@@ -37,7 +37,7 @@ denied grant.
 
 ### The `photoctl` command and your PATH
 
-The command is in `~/bin`, a folder Terminal doesn't search on a new Mac.
+The command is in `~/.local/bin`, a folder Terminal doesn't search on a new Mac.
 When that's the case, guided setup asks to add it to your PATH, the list of
 folders your shell searches for commands. For an install without questions,
 use `./install.sh --add-to-path`. The installer changes your shell profile
@@ -45,7 +45,7 @@ only after a yes or with that option. It adds two lines:
 
 ```bash
 # Added by PhotoCTL (install.sh --add-to-path)
-export PATH="$PATH:$HOME/bin"
+export PATH="$PATH:$HOME/.local/bin"
 ```
 
 The folder goes at the end, so nothing in it can replace a command that
@@ -55,11 +55,11 @@ comes with your Mac. Open a new Terminal window to use the change.
 | --- | --- |
 | zsh, the default | `~/.zprofile`, or `.zprofile` in `$ZDOTDIR` |
 | bash | The first of `~/.bash_profile`, `~/.bash_login`, and `~/.profile` that exists, or a new `~/.bash_profile` |
-| fish | `fish/conf.d/photoctl.fish` in `~/.config` or `$XDG_CONFIG_HOME`, with `fish_add_path --path --append "$HOME/bin"` |
+| fish | `fish/conf.d/photoctl.fish` in `~/.config` or `$XDG_CONFIG_HOME`, with `fish_add_path --path --append "$HOME/.local/bin"` |
 | Others | `~/.profile` |
 
 If `photoctl` is still "command not found", run the installer again and
-answer yes, or type the full path, `~/bin/photoctl`.
+answer yes, or type the full path, `~/.local/bin/photoctl`.
 
 ## Upgrade
 
@@ -81,6 +81,36 @@ that a new process serves the installed version. If that check fails, it
 reports the endpoint failure and keeps the healthy local installation;
 run `photoctl mcp status` and `photoctl mcp install --client tailscale` to repair it.
 An upgrade never enables a remote endpoint you have not already enabled.
+
+### From a version before 1.2.0
+
+Until 1.2.0 the commands were in `~/bin`. An upgrade moves them to
+`~/.local/bin` and leaves links in `~/bin`, so your scripts, AI apps, and
+shell profile keep working. There is nothing for you to change, and Photos
+access stays. The service for your other devices starts from the new path
+with the same address and token.
+
+If you chose your own folder with `PREFIX` or `PHOTOCTL_BIN_DIR`, the commands
+stay there. PhotoCTL also leaves alone any `pctl` or `photos` in
+`~/.local/bin` that belongs to another tool. If another tool has a `photoctl`
+there, the installer stops before it changes anything.
+
+### Go back to 1.1.1
+
+Remove the links in `~/bin` first, because 1.1.1 stops when it finds them:
+
+```bash
+for name in photoctl pctl photos; do
+  [ "$(readlink ~/bin/$name)" = ~/.local/bin/photoctl ] && rm ~/bin/$name
+done
+```
+
+Then open **Install PhotoCTL** from the
+[1.1.1 disk image](https://github.com/viticci/photoctl/releases/tag/v1.1.1).
+Your settings, Photos access, and AI app connections stay, and the commands
+in both folders run 1.1.1. You can upgrade again at any time.
+
+### After an upgrade
 
 Start a new session in connected AI apps after an update: an existing
 session may still have the previous client code loaded. The Claude Code
@@ -128,12 +158,12 @@ There is no unsigned-release bypass.
 
 | Path | Purpose |
 | --- | --- |
-| `~/bin/photoctl` | CLI launcher |
-| `~/bin/pctl`, `~/bin/photos` | Aliases |
+| `~/.local/bin/photoctl` | CLI launcher |
+| `~/.local/bin/pctl`, `~/.local/bin/photos` | Aliases |
+| `~/bin/photoctl`, `~/bin/pctl`, `~/bin/photos` | Links to the launcher, only after an upgrade from a version before 1.2.0 |
 | `~/Applications/PhotoCTL Capability Host.app` | Signed native host; releases include the client's Python runtime |
-| `~/bin/.photoctl-capability-host-signing-identity` | The identity the host was signed with, so the next source build can reuse it and keep the Photos grant |
 | `~/Library/LaunchAgents/net.macstories.photoctl.capability-host.plist` | Starts the host at login |
-| `~/Library/Application Support/PhotoCTL/` | Client package, socket, the numeric ID index (`id-index.json`, `id-index.generation`), and `uploads/`, where a file an AI app sends waits to be compared |
+| `~/Library/Application Support/PhotoCTL/` | Client package, socket, the numeric ID index (`id-index.json`, `id-index.generation`), and `uploads/`, where a file an AI app sends waits to be compared. `.photoctl-capability-host-signing-identity` is the identity the host was signed with, so the next source build can reuse it and keep the Photos grant. `commands-folder` is there only if you chose another folder for the commands |
 | `~/.config/photoctl/` | Preferences and allowed export folders (`config.json`), and remote endpoint metadata (`mcp-http.json`, `mcp-http.lock`); never the token |
 | `~/Library/LaunchAgents/net.macstories.photoctl.mcp-http.plist` | Runs the optional Tailscale endpoint, only once you enable it |
 | `~/Library/Logs/PhotoCTL/mcp-http.log` | That endpoint's log |
@@ -193,8 +223,9 @@ The uninstaller removes PhotoCTL's command, aliases, host, services, client
 package, and Tailscale mount. It preserves the numeric ID index, Photos
 permission, the endpoint log, and manually created skill links. `--keep-config`
 preserves preferences and remote credentials too; omit it to remove them.
-If setup added `~/bin` to your PATH, the uninstaller removes that line only
-when nothing else is left in the folder, because other tools can depend on it.
+If setup added `~/.local/bin` or `~/bin` to your PATH, the uninstaller removes
+that line only when nothing else is left in the folder, because other tools
+can depend on it.
 
 AI app connections are separate. Run `photoctl mcp uninstall` before removing
 PhotoCTL; it disconnects every supported app it detects, and leaves an app

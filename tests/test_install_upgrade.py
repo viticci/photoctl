@@ -19,6 +19,11 @@ def executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
+def launcher(body: str) -> str:
+    """A stand-in for `photoctl` that the installer still knows as its own."""
+    return f"#!/bin/sh\n{body}\n# from photoctl.cli import main; raise SystemExit(main())\n"
+
+
 #: What the doubled health step does: pass, fail, or lose its Terminal window.
 HOST_STEPS = {None: "pass", "endpoint": "pass", "host": "raise RuntimeError(chr(72))",
               "hangup": "import time; print('WAITING', flush=True); time.sleep(20)"}
@@ -112,7 +117,7 @@ def test_upgrade_commits_only_after_host_health_and_preserves_user_state(
     assert client.is_dir()
     prefix = tmp_path / "prefix"
     binary = prefix / "bin/photoctl"
-    executable(binary, "#!/bin/sh\necho old\n")
+    executable(binary, launcher("echo old"))
     old_app = prefix / "Applications/PhotoCTL Capability Host.app"
     old_app.mkdir(parents=True)
     (old_app / "old-generation").write_text("old")
@@ -154,7 +159,7 @@ def test_upgrade_commits_only_after_host_health_and_preserves_user_state(
     # Closing the window left the new version, a stopped host, and backups that
     # blocked every later install.
     if failure in ("host", "hangup", "ctrl-c"):
-        assert binary.read_text() == "#!/bin/sh\necho old\n"
+        assert binary.read_text() == launcher("echo old")
         assert (old_app / "old-generation").read_text() == "old"
         assert (old_client / "__init__.py").read_text() == 'GENERATION = "old"\n'
         assert agent.read_text() == "old agent"
@@ -298,7 +303,7 @@ def test_an_isolated_uninstall_leaves_the_real_config_directory_alone(repo_root,
 
 def test_uninstall_shows_why_remote_access_could_not_be_removed(repo_root, tmp_path):
     client = tmp_path / "prefix/bin/photoctl"
-    executable(client, '#!/bin/sh\n[ "$1" = --version ] && exit 0\necho "tailscale: the serve mount is locked"\nexit 1\n')
+    executable(client, launcher('[ "$1" = --version ] && exit 0\necho "tailscale: the serve mount is locked"\nexit 1'))
     result = uninstall(repo_root, tmp_path)
     assert result.returncode == 1
     assert "the serve mount is locked" in result.stderr
@@ -337,7 +342,7 @@ def test_uninstall_finishes_when_the_command_itself_cannot_run(repo_root, tmp_pa
     """A launcher whose Python is gone can never withdraw the mount, so
     refusing to go on left no way to uninstall."""
     client = tmp_path / "prefix/bin/photoctl"
-    executable(client, "#!/bin/sh\nexec /nonexistent/python3 \"$@\"\n")
+    executable(client, launcher('exec /nonexistent/python3 "$@"'))
     result = uninstall(repo_root, tmp_path)
     assert result.returncode == 0, result.stderr
     assert "tailscale serve --https=443 --set-path=/photoctl off" in result.stderr
@@ -465,7 +470,7 @@ def test_uninstall_keeps_the_path_line_while_another_tool_needs_it(repo_root, tm
         (tmp_path / "dotfiles/bin").mkdir(parents=True)
         home.mkdir()
         (home / "bin").symlink_to(tmp_path / "dotfiles/bin")
-    executable(home / "bin/photoctl", "#!/bin/sh\n")
+    executable(home / "bin/photoctl", launcher(":"))
     executable(home / "bin/remctl", "#!/bin/sh\n")
     profile = home / ".zprofile"
     lines = f"export EDITOR=nano\n{MARKER}\n{ZSH_LINE}\nexport PAGER=less\n"
@@ -477,7 +482,7 @@ def test_uninstall_keeps_the_path_line_while_another_tool_needs_it(repo_root, tm
     assert profile.read_text() == lines
 
     (home / "bin/remctl").unlink()
-    executable(home / "bin/photoctl", "#!/bin/sh\n")
+    executable(home / "bin/photoctl", launcher(":"))
     preview = uninstall(repo_root, tmp_path, "--dry-run", **options)
     assert "would remove PhotoCTL's PATH line" in preview.stdout
     assert profile.read_text() == lines

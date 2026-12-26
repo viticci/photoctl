@@ -94,6 +94,20 @@ def test_the_claude_plugin_tracks_the_release_and_starts_the_installed_launcher(
                             env={**os.environ, "PHOTOCTL_MCP_LAUNCHER": str(launcher)})
     assert result.stdout.splitlines() == ["mcp", "serve"]
 
+    # The plugin can update before the app does, so it also starts an older install.
+    home, on_path = tmp_path / "home", tmp_path / "on path"
+    for folder in (on_path, home / "bin", home / ".local/bin"):
+        folder.mkdir(parents=True)
+        (folder / "photoctl").write_text(f'#!/bin/sh\necho "{folder.name} of {folder.parent.name} $@"\n')
+        (folder / "photoctl").chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{on_path}:/usr/bin:/bin"}
+    for expected in ("bin of .local", "bin of home", f"on path of {tmp_path.name}"):
+        result = subprocess.run([mcp["command"], *mcp["args"]], capture_output=True, text=True, env=env)
+        assert result.stdout == f"{expected} mcp serve\n"
+        (on_path if "on path" in expected else home / ("bin" if "home" in expected else ".local/bin")).joinpath("photoctl").unlink()
+    result = subprocess.run([mcp["command"], *mcp["args"]], capture_output=True, text=True, env=env)
+    assert result.returncode == 127 and "PhotoCTL is not installed" in result.stderr
+
 
 # --- one identity ---------------------------------------------------------
 
@@ -403,7 +417,7 @@ def test_an_isolated_uninstall_never_stops_the_live_host(repo_root, tmp_path, mo
 
     prefix = tmp_path / "prefix"
     (prefix / "bin").mkdir(parents=True)
-    (prefix / "bin" / "photoctl").write_text("stub", encoding="utf-8")
+    (prefix / "bin" / "photoctl").write_text("# from photoctl.cli import main; raise SystemExit(main())\n", encoding="utf-8")
 
     env = dict(os.environ)
     env["PATH"] = f"{fake_bin}:{env['PATH']}"

@@ -18,7 +18,7 @@ with your installed absolute path (`command -v photoctl`). Preserve other server
 ```yaml
 mcp_servers:
   photoctl:
-    command: /Users/you/bin/photoctl
+    command: /Users/you/.local/bin/photoctl
     args: [mcp, serve]
     enabled: true
 ```
