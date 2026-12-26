@@ -11,6 +11,8 @@ import json
 import os
 import stat
 import subprocess
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -144,6 +146,37 @@ def test_a_commented_out_codex_table_is_not_a_configuration(home):
         encoding="utf-8",
     )
     assert "codex" not in installers.configured_ids()
+
+
+@pytest.mark.parametrize("header", ['[mcp_servers."photoctl"]', "[mcp_servers.'photoctl']", "[ mcp_servers . photoctl ]"])
+def test_every_valid_spelling_of_the_codex_table_is_a_connection(home, monkeypatch, header):
+    """Codex reads these too, but uninstall said there was no connection to remove."""
+    (home / ".codex").mkdir()
+    (home / ".codex" / "config.toml").write_text(f'{header}\ncommand = "x"\n', encoding="utf-8")
+    ran = []
+    monkeypatch.setattr(installers, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(installers, "_run", lambda argv: ran.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    assert "codex" in installers.configured_ids()
+    assert installers.uninstall_client("codex") == {"client": "codex", "ok": True}
+    assert ran == [["/bin/codex", "mcp", "remove", "photoctl"]]
+
+
+def test_a_codex_file_python_cannot_parse_still_shows_its_connection(home):
+    """Codex may accept TOML newer than this Python does, so the table's own line still counts."""
+    (home / ".codex").mkdir()
+    config = home / ".codex" / "config.toml"
+    config.write_text('broken = \n[mcp_servers.photoctl]\ncommand = "x"\n', encoding="utf-8")
+    assert "codex" in installers.configured_ids()
+    config.write_text('broken = \n# [mcp_servers.photoctl]\n', encoding="utf-8")
+    assert "codex" not in installers.configured_ids()
+
+
+@pytest.mark.parametrize("folder", ['Jean "JJ"', "back\\new", "📷", "Attività", "del\x7f"])
+def test_the_toml_snippet_reads_back_as_the_same_command(monkeypatch, folder):
+    launcher = Path("/Users/x") / folder / "photoctl"
+    monkeypatch.setattr(installers.launcher_mod, "launcher_path", lambda: launcher)
+    snippet = tomllib.loads(installers.config_snippet(fmt="toml")["text"])
+    assert snippet == {"mcp_servers": {"photoctl": {"command": str(launcher), "args": ["mcp", "serve"]}}}
 
 
 def _plugin_settings(home, *, enabled=True):

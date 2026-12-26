@@ -187,6 +187,13 @@ struct ExtrasTests {
         #expect((try? HostedInvocation.parse(["duplicates", "--limit", "201"])) == nil)
     }
 
+    @Test func duplicateOffsetNamesBothItsLimits() throws {
+        _ = try HostedInvocation.parse(["duplicates", "--offset", "1000000"])
+        #expect(throws: PhotoCTLError.invalidArgument("offset", "expected 0...1000000")) {
+            try HostedInvocation.parse(["duplicates", "--offset", "1000001"])
+        }
+    }
+
     // MARK: - selection
 
     @Test func selectionTellsEveryReasonApart() throws {

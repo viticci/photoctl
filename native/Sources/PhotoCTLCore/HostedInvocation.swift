@@ -589,7 +589,7 @@ public struct HostedInvocation: Sendable, Equatable {
                 query.limit = parsed
             default:
                 guard let parsed = Int(value), parsed >= 0, parsed <= 1_000_000 else {
-                    throw PhotoCTLError.invalidArgument("offset", "expected 0 or more")
+                    throw PhotoCTLError.invalidArgument("offset", "expected 0...1000000")
                 }
                 query.offset = parsed
             }

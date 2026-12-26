@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -244,8 +245,13 @@ def _codex_has_server() -> bool:
         text = (directory / "config.toml").read_text(encoding="utf-8")
     except OSError:
         return False
-    pattern = r"^\s*\[mcp_servers\." + re.escape(SERVER_NAME) + r"\]"
-    return re.search(pattern, text, re.MULTILINE) is not None
+    try:
+        servers = tomllib.loads(text).get("mcp_servers")
+    except tomllib.TOMLDecodeError:
+        # Codex can read newer TOML than this Python can, so look for the table's own line.
+        pattern = r"^\s*\[mcp_servers\." + re.escape(SERVER_NAME) + r"\]"
+        return re.search(pattern, text, re.MULTILINE) is not None
+    return isinstance(servers, dict) and SERVER_NAME in servers
 
 
 def configured_ids() -> list[str]:
@@ -489,6 +495,12 @@ def status() -> dict[str, Any]:
     }
 
 
+def _toml_string(value: str) -> str:
+    """`value` as a TOML string. TOML refuses JSON's surrogate escapes, so emoji stay as they are."""
+
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def config_snippet(*, client: str = "generic", fmt: str = "json") -> dict[str, Any]:
     launcher = launcher_mod.launcher_path()
     if fmt == "tailscale" or client == "tailscale":
@@ -500,7 +512,7 @@ def config_snippet(*, client: str = "generic", fmt: str = "json") -> dict[str, A
         return {"format": "tailscale", **tailscale.remote_snippets(config)}
     entry = {SERVER_NAME: {"command": str(launcher), "args": ["mcp", "serve"]}}
     if fmt == "toml":
-        text = f'[mcp_servers.{SERVER_NAME}]\ncommand = {json.dumps(str(launcher))}\nargs = ["mcp", "serve"]\n'
+        text = f'[mcp_servers.{SERVER_NAME}]\ncommand = {_toml_string(str(launcher))}\nargs = ["mcp", "serve"]\n'
         return {"format": "toml", "text": text, "entry": entry}
     return {
         "format": "json",

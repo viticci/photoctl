@@ -295,6 +295,13 @@ def test_literal_json_search_does_not_change_output_mode(monkeypatch):
     assert calls == [(["search", "--", "--json"], {"json_mode": False})]
 
 
+def test_the_duplicates_offset_error_names_both_limits(capsys):
+    """1000001 was refused with "expected 0 or more"."""
+    for value in ("1000001", "-1", "many"):
+        assert main(["duplicates", "--offset", value, "--json"]) == 2
+        assert "expected 0...1000000" in json.loads(capsys.readouterr().err)["message"]
+
+
 def test_schema_rejects_empty_required_arrays_and_nonfinite_numbers():
     from photoctl.mcp.schema import validate_arguments, object_schema
     from photoctl.mcp.jsonrpc import JsonRpcError

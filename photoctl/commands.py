@@ -195,9 +195,9 @@ def _group_offset_type(value: str) -> int:
     try:
         parsed = int(value)
     except ValueError as error:
-        raise argparse.ArgumentTypeError("expected 0 or more") from error
+        raise argparse.ArgumentTypeError("expected 0...1000000") from error
     if parsed < 0 or parsed > 1_000_000:
-        raise argparse.ArgumentTypeError("expected 0 or more")
+        raise argparse.ArgumentTypeError("expected 0...1000000")
     return parsed
 
 
