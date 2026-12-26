@@ -1003,16 +1003,6 @@ def main(argv: list[str] | None = None) -> int:
     # Report each case as it lands: a scan-heavy search takes tens of
     # seconds, and a run that prints nothing for minutes reads as hung.
     outcomes: list[Outcome] = []
-    for case in selected:
-        outcome = run_case(binary, case, args.timeout)
-        outcomes.append(outcome)
-        mark = "ok  " if outcome.passed else "FAIL"
-        print(
-            f"{mark} [{outcome.case.group}] {outcome.case.name}: "
-            f"{outcome.detail} ({outcome.seconds:.2f}s)",
-            file=sys.stderr,
-            flush=True,
-        )
 
     def record(outcome: Outcome) -> None:
         outcomes.append(outcome)
@@ -1023,6 +1013,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
             flush=True,
         )
+
+    for case in selected:
+        record(run_case(binary, case, args.timeout))
 
     if wanted("agreement"):
         for outcome in agreement_cases(

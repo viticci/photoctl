@@ -276,11 +276,6 @@ def test_export_folders_are_changed_by_the_user_not_by_a_tool(tmp_path, capsys):
         argv_for("photoctl_run", {"args": ["mcp", "export-folders", "add", "/"]})
 
 
-
-
-# --- the 1.0 release review ---------------------------------------------------
-
-
 def test_favorites_false_means_only_the_rest():
     """`favorites: false` was dropped, so favorites came back anyway."""
 

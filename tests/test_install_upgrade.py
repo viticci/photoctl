@@ -212,6 +212,21 @@ def test_a_folder_at_the_launcher_path_is_refused_and_kept(repo_root, tmp_path, 
     assert "is a folder" in result.stderr
 
 
+def fake_signing_tools(tmp_path: Path, monkeypatch) -> Path:
+    """Stand-in signing tools for a source install. Returns the log of codesign calls."""
+
+    fakebin = tmp_path / "fakebin"
+    signed = tmp_path / "codesign.log"
+    executable(fakebin / "codesign", f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{signed}"\n')
+    executable(fakebin / "launchctl", '#!/bin/sh\n[ "$1" != print ]\n')
+    # A keychain with no identities at all.
+    executable(fakebin / "security", '#!/bin/sh\necho "     0 valid identities found"\n')
+    monkeypatch.setenv("PATH", str(fakebin) + os.pathsep + os.environ["PATH"])
+    monkeypatch.delenv("PHOTOCTL_CODESIGN_IDENTITY", raising=False)
+    monkeypatch.setenv("PHOTOCTL_PYTHON", sys.executable)
+    return signed
+
+
 def test_a_signing_marker_this_mac_cannot_use_is_ignored(repo_root, tmp_path, monkeypatch):
     """A release install records the publisher's Developer ID in the marker.
 
@@ -223,15 +238,7 @@ def test_a_signing_marker_this_mac_cannot_use_is_ignored(repo_root, tmp_path, mo
     marker = prefix / "bin/.photoctl-capability-host-signing-identity"
     marker.parent.mkdir(parents=True)
     marker.write_text("Developer ID Application: Someone Else (ABCDE12345)\n")
-    fakebin = tmp_path / "fakebin"
-    signed = tmp_path / "codesign.log"
-    executable(fakebin / "codesign", f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{signed}"\n')
-    executable(fakebin / "launchctl", '#!/bin/sh\n[ "$1" != print ]\n')
-    # A keychain with no identities at all.
-    executable(fakebin / "security", '#!/bin/sh\necho "     0 valid identities found"\n')
-    monkeypatch.setenv("PATH", str(fakebin) + os.pathsep + os.environ["PATH"])
-    monkeypatch.delenv("PHOTOCTL_CODESIGN_IDENTITY", raising=False)
-    monkeypatch.setenv("PHOTOCTL_PYTHON", sys.executable)
+    signed = fake_signing_tools(tmp_path, monkeypatch)
     monkeypatch.delenv("PHOTOCTL_SKIP_LAUNCHSERVICES", raising=False)
     result = subprocess.run(["bash", str(source / "install.sh"), "--from-source"],
                             capture_output=True, text=True, timeout=30)
@@ -244,14 +251,7 @@ def test_a_source_build_is_signed_with_the_hardened_runtime(repo_root, tmp_path,
     """Without it, DYLD_INSERT_LIBRARIES loads any code into the host, and
     that code runs with the host's Photos grant, writes included."""
     source = staged_checkout(repo_root, tmp_path)
-    fakebin = tmp_path / "fakebin"
-    signed = tmp_path / "codesign.log"
-    executable(fakebin / "codesign", f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{signed}"\n')
-    executable(fakebin / "launchctl", '#!/bin/sh\n[ "$1" != print ]\n')
-    executable(fakebin / "security", '#!/bin/sh\necho "     0 valid identities found"\n')
-    monkeypatch.setenv("PATH", str(fakebin) + os.pathsep + os.environ["PATH"])
-    monkeypatch.delenv("PHOTOCTL_CODESIGN_IDENTITY", raising=False)
-    monkeypatch.setenv("PHOTOCTL_PYTHON", sys.executable)
+    signed = fake_signing_tools(tmp_path, monkeypatch)
     result = subprocess.run(["bash", str(source / "install.sh"), "--from-source"],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr

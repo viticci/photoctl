@@ -135,26 +135,11 @@ def test_a_refused_preview_id_exits_two(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().err)["code"] == "invalid_argument"
 
 
-def test_a_zero_image_width_is_refused_rather_than_widened(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("value", ["0", "-1", "2049", "99999"])
+def test_an_out_of_range_preview_width_is_refused(value, tmp_path, monkeypatch, capsys):
     """`0 or 2048` read a zero width as "not given" and silently wrote a
     full-width preview, byte for byte the same as the default."""
 
-    asked: list[int] = []
-
-    def record(token, *, width=2048, icloud=False, timeout=90):
-        asked.append(width)
-        return b"\xff\xd8\xffbytes"
-
-    monkeypatch.setattr("photoctl.broker.request_preview", record)
-    dest = tmp_path / "out.jpg"
-    assert main(["preview", "42", "--out", str(dest), "--image-width", "0", "--json"]) == 2
-    assert json.loads(capsys.readouterr().err)["code"] == "invalid_argument"
-    assert asked == []
-    assert not dest.exists()
-
-
-@pytest.mark.parametrize("value", ["-1", "2049", "99999"])
-def test_an_out_of_range_preview_width_is_refused(value, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         "photoctl.broker.request_preview",
         lambda *a, **k: pytest.fail("the host must not be asked"),
@@ -162,6 +147,7 @@ def test_an_out_of_range_preview_width_is_refused(value, tmp_path, monkeypatch, 
     dest = tmp_path / "out.jpg"
     assert main(["preview", "42", "--out", str(dest), "--image-width", value, "--json"]) == 2
     assert json.loads(capsys.readouterr().err)["code"] == "invalid_argument"
+    assert not dest.exists()
 
 
 @pytest.mark.parametrize("value", ["1", "512", "2048"])
@@ -310,9 +296,6 @@ def test_schema_rejects_empty_required_arrays_and_nonfinite_numbers():
         validate_arguments(object_schema({"ids": {"type": "array", "minItems": 1}}), {"ids": []})
     with pytest.raises(JsonRpcError):
         validate_arguments(object_schema({"radius": {"type": "number"}}), {"radius": float("nan")})
-
-
-# --- the 1.0 release review ------------------------------------------------
 
 
 def test_json_reaches_mcp_wherever_it_is_given(monkeypatch, tmp_path, capsys):

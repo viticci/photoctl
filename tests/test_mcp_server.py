@@ -966,9 +966,6 @@ def test_connections_past_the_cap_are_closed_not_queued(monkeypatch):
         server.server_close()
 
 
-# --- the 1.0 release review ---------------------------------------------------
-
-
 def test_a_line_nested_too_deep_is_a_parse_error_not_a_crash(monkeypatch):
     """One such line killed the stdio server with a RecursionError.
 

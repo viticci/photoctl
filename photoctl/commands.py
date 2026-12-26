@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import NoReturn
 
 from .exit_codes import exit_code_for
@@ -131,74 +131,28 @@ class JSONArgumentParser(argparse.ArgumentParser):
         raise PhotoCTLCommandError(code, message)
 
 
-def _catalog_limit_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("expected 1...10000") from error
-    if parsed < 1 or parsed > MAX_CATALOG_ROWS:
-        raise argparse.ArgumentTypeError("expected 1...10000")
-    return parsed
+def _whole_number(low: int, high: int) -> Callable[[str], int]:
+    """An argparse type for a whole number from `low` to `high`; a refusal names both."""
+
+    def parse(value: str) -> int:
+        try:
+            parsed = int(value)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(f"expected {low}...{high}") from error
+        if not low <= parsed <= high:
+            raise argparse.ArgumentTypeError(f"expected {low}...{high}")
+        return parsed
+
+    return parse
 
 
-def _catalog_offset_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("expected 0...10000") from error
-    if parsed < 0 or parsed > MAX_CATALOG_ROWS:
-        raise argparse.ArgumentTypeError("expected 0...10000")
-    return parsed
-
-
-def _offset_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(f"expected 0...{MAX_OFFSET}") from error
-    if parsed < 0 or parsed > MAX_OFFSET:
-        raise argparse.ArgumentTypeError(f"expected 0...{MAX_OFFSET}")
-    return parsed
-
-
-def _limit_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("expected 1...500") from error
-    if parsed < 1 or parsed > MAX_LIMIT:
-        raise argparse.ArgumentTypeError("expected 1...500")
-    return parsed
-
-
-def _image_width_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(f"expected 1...{DEFAULT_IMAGE_WIDTH}") from error
-    if parsed < 1 or parsed > DEFAULT_IMAGE_WIDTH:
-        raise argparse.ArgumentTypeError(f"expected 1...{DEFAULT_IMAGE_WIDTH}")
-    return parsed
-
-
-def _duplicate_limit_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(f"expected 1...{MAX_DUPLICATE_GROUPS}") from error
-    if parsed < 1 or parsed > MAX_DUPLICATE_GROUPS:
-        raise argparse.ArgumentTypeError(f"expected 1...{MAX_DUPLICATE_GROUPS}")
-    return parsed
-
-
-def _group_offset_type(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("expected 0...1000000") from error
-    if parsed < 0 or parsed > 1_000_000:
-        raise argparse.ArgumentTypeError("expected 0...1000000")
-    return parsed
+_catalog_limit_type = _whole_number(1, MAX_CATALOG_ROWS)
+_catalog_offset_type = _whole_number(0, MAX_CATALOG_ROWS)
+_offset_type = _whole_number(0, MAX_OFFSET)
+_limit_type = _whole_number(1, MAX_LIMIT)
+_image_width_type = _whole_number(1, DEFAULT_IMAGE_WIDTH)
+_duplicate_limit_type = _whole_number(1, MAX_DUPLICATE_GROUPS)
+_group_offset_type = _whole_number(0, 1_000_000)
 
 
 def _near_type(value: str) -> str:

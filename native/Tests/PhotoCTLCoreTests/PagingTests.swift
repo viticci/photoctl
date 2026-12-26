@@ -180,44 +180,33 @@ struct PagingTests {
         try page(argv + ["--cursor", "start", "--limit", "5"], in: library).nextCursor!
     }
 
-    private func code(_ argv: [String], in library: FakePhotoLibrary) -> String? {
-        do {
-            _ = try HostedRunner.run(argv: argv, library: library)
-            return nil
-        } catch let error as PhotoCTLError {
-            return error.code
-        } catch {
-            return "other"
-        }
-    }
-
     @Test func aCursorFromOtherFiltersIsRefused() throws {
         let library = library()
         let cursor = try firstCursor(["recent", "--subtype", "panorama"], in: library)
-        #expect(code(["recent", "--cursor", cursor], in: library) == "invalid_cursor")
-        #expect(code(["recent", "--subtype", "hdr", "--cursor", cursor], in: library) == "invalid_cursor")
-        #expect(code(["favorites", "--subtype", "panorama", "--cursor", cursor], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--cursor", cursor], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--subtype", "hdr", "--cursor", cursor], in: library) == "invalid_cursor")
+        #expect(errorCode(["favorites", "--subtype", "panorama", "--cursor", cursor], in: library) == "invalid_cursor")
         // Only the page size may change.
-        #expect(code(["recent", "--subtype", "panorama", "--limit", "9", "--cursor", cursor], in: library) == nil)
+        #expect(errorCode(["recent", "--subtype", "panorama", "--limit", "9", "--cursor", cursor], in: library) == nil)
     }
 
     @Test func aDefaultWrittenOutIsTheSameQuery() throws {
         let library = library()
         let cursor = try firstCursor(["recent"], in: library)
-        #expect(code(["recent", "--type", "all", "--sort", "date", "--cursor", cursor], in: library) == nil)
+        #expect(errorCode(["recent", "--type", "all", "--sort", "date", "--cursor", cursor], in: library) == nil)
         let photos = try firstCursor(["recent", "--type", "image"], in: library)
-        #expect(code(["recent", "--type", "photo", "--cursor", photos], in: library) == nil)
+        #expect(errorCode(["recent", "--type", "photo", "--cursor", photos], in: library) == nil)
     }
 
     @Test func aRepeatedFlagFingerprintsAsItsLastValue() throws {
         let library = library()
         let byDate = try firstCursor(["recent"], in: library)
         // The query sorts by date: the last --sort wins.
-        #expect(code(["recent", "--sort", "modified", "--sort", "date", "--cursor", byDate], in: library) == nil)
+        #expect(errorCode(["recent", "--sort", "modified", "--sort", "date", "--cursor", byDate], in: library) == nil)
         let modified = try firstCursor(["recent", "--sort", "modified"], in: library)
-        #expect(code(["recent", "--sort", "modified", "--sort", "date", "--cursor", modified], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--sort", "modified", "--sort", "date", "--cursor", modified], in: library) == "invalid_cursor")
         let notFavorite = try firstCursor(["recent", "--no-favorite"], in: library)
-        #expect(code(["recent", "--no-favorite", "--favorite", "--cursor", notFavorite], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--no-favorite", "--favorite", "--cursor", notFavorite], in: library) == "invalid_cursor")
     }
 
     @Test func manyUndatedAssetsPageWithoutGrowingTheCursor() throws {
@@ -256,8 +245,8 @@ struct PagingTests {
     @Test func aDamagedCursorIsRefused() throws {
         let library = library()
         let cursor = try firstCursor(["recent"], in: library)
-        #expect(code(["recent", "--cursor", String(cursor.dropLast(2)) + "00"], in: library) == "invalid_cursor")
-        #expect(code(["recent", "--cursor", "garbage"], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--cursor", String(cursor.dropLast(2)) + "00"], in: library) == "invalid_cursor")
+        #expect(errorCode(["recent", "--cursor", "garbage"], in: library) == "invalid_cursor")
         #expect(PhotoCTLError.invalidCursor("x").exitCode == 2)
     }
 
@@ -265,11 +254,11 @@ struct PagingTests {
         let library = library()
         let cursor = try firstCursor(["recent"], in: library)
         library.anchor = "another-library"
-        #expect(code(["recent", "--cursor", cursor], in: library) == "stale_cursor")
+        #expect(errorCode(["recent", "--cursor", cursor], in: library) == "stale_cursor")
     }
 
     @Test func aCursorAndAnOffsetTogetherAreRefused() {
-        #expect(code(["recent", "--cursor", "start", "--offset", "3"], in: library()) == "invalid_argument")
+        #expect(errorCode(["recent", "--cursor", "start", "--offset", "3"], in: library()) == "invalid_argument")
     }
 
     @Test func aCursorPinsTheDateWindowItsFirstPageResolved() throws {
@@ -298,11 +287,11 @@ struct PagingTests {
         let library = library()
         library.support.addedDate = false
         library.support.addedDateSort = false
-        #expect(code(["recent", "--sort", "added"], in: library) == "unsupported")
-        #expect(code(["recent", "--added-since", "2026-01-01"], in: library) == "unsupported")
-        #expect(code(["search", "--keyword", "x"], in: library) == nil)
+        #expect(errorCode(["recent", "--sort", "added"], in: library) == "unsupported")
+        #expect(errorCode(["recent", "--added-since", "2026-01-01"], in: library) == "unsupported")
+        #expect(errorCode(["search", "--keyword", "x"], in: library) == nil)
         library.support.extendedMetadata = false
-        #expect(code(["search", "--keyword", "x"], in: library) == "unsupported")
+        #expect(errorCode(["search", "--keyword", "x"], in: library) == "unsupported")
     }
 
     @Test func importsSortAndFilterByTheDateAdded() throws {

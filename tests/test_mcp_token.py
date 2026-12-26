@@ -233,9 +233,6 @@ def test_no_answer_from_tailscale_is_not_a_disconnect(endpoint, monkeypatch, cap
     assert http_transport.load_http_config()["tailscale"]["hostname"] == "mac.tailnet.ts.net"
 
 
-# --- the 1.0 release review ---------------------------------------------------
-
-
 def test_checking_the_token_never_creates_one(endpoint, capsys, isolated_keychain):
     """`mcp token` is a check. It used to write a config and a Keychain item."""
 

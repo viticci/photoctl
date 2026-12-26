@@ -45,11 +45,6 @@ def host(monkeypatch):
         yield fake
 
 
-def framed(payload: dict) -> bytes:
-    body = json.dumps(payload).encode("utf-8")
-    return struct.pack("!I", len(body)) + body
-
-
 # --- the four operations --------------------------------------------------
 
 

@@ -154,13 +154,13 @@ def _connect_apps(*, json_mode: bool, yes: bool) -> dict[str, Any]:
     return mcp
 
 
-def _offer_tailscale(*, json_mode: bool, yes: bool) -> dict[str, Any]:
+def _offer_tailscale(*, json_mode: bool) -> dict[str, Any]:
     from .mcp import tailscale
     from .mcp.installers import install_client
 
     view = tailscale.overview()
     payload: dict[str, Any] = {"title": "Your other devices (Tailscale)", **view}
-    if json_mode and not yes:
+    if json_mode:
         payload["status"] = "plan"
         payload["state"] = tailscale.state_text(view)
         return payload
@@ -170,39 +170,34 @@ def _offer_tailscale(*, json_mode: bool, yes: bool) -> dict[str, Any]:
     if view.get("configured"):
         payload["status"] = "already"
         payload["state"] = tailscale.state_text(view)
-        if not json_mode:
-            print()
-            print("Your other devices (Tailscale)")
-            print(f"  {payload['state']}")
-        return payload
-    if not json_mode:
         print()
         print("Your other devices (Tailscale)")
-        print(f"  {tailscale.state_text(view)}")
-        if view.get("ready") and view.get("https"):
-            print("  Tailscale is on this Mac. PhotoCTL can serve the same tools")
-            print("  to your other tailnet devices over HTTPS with a private token.")
+        print(f"  {payload['state']}")
+        return payload
+    print()
+    print("Your other devices (Tailscale)")
+    print(f"  {tailscale.state_text(view)}")
+    if view.get("ready") and view.get("https"):
+        print("  Tailscale is on this Mac. PhotoCTL can serve the same tools")
+        print("  to your other tailnet devices over HTTPS with a private token.")
     if not view.get("ready") or not view.get("https"):
         payload["status"] = "needs_tailscale"
-        if not json_mode:
-            print(f"  Later: {_command()} mcp install --client tailscale")
+        print(f"  Later: {_command()} mcp install --client tailscale")
         return payload
-    proceed = yes or (not json_mode and _prompt("  Serve PhotoCTL to your other devices? [y/N] ", default_yes=False))
+    proceed = _prompt("  Serve PhotoCTL to your other devices? [y/N] ", default_yes=False)
     if not proceed:
         payload["status"] = "skipped"
-        if not json_mode:
-            print(f"  Skipped. Later: {_command()} mcp install --client tailscale")
+        print(f"  Skipped. Later: {_command()} mcp install --client tailscale")
         return payload
     result = install_client("tailscale")
     payload["install"] = {k: v for k, v in result.items() if k != "token"}
     payload["status"] = "updated" if result.get("ok") else "failed"
     payload.update(tailscale.overview())
     payload["state"] = tailscale.state_text(payload)
-    if not json_mode:
-        print(f"  {'serving' if result.get('ok') else result.get('error') or 'failed'}")
-        if result.get("url"):
-            print(f"  {result['url']}")
-            print(f"  Reprint remote commands: {_command()} mcp config --format tailscale")
+    print(f"  {'serving' if result.get('ok') else result.get('error') or 'failed'}")
+    if result.get("url"):
+        print(f"  {result['url']}")
+        print(f"  Reprint remote commands: {_command()} mcp config --format tailscale")
     return payload
 
 
@@ -285,7 +280,7 @@ def run_onboard(*, json_mode: bool, no_mcp: bool = False, no_tailscale: bool = F
     if not no_mcp:
         result["mcp"] = _connect_apps(json_mode=json_mode, yes=yes)
         if not no_tailscale:
-            result["tailscale"] = _offer_tailscale(json_mode=json_mode, yes=False)
+            result["tailscale"] = _offer_tailscale(json_mode=json_mode)
         else:
             result["tailscale"] = {"status": "skipped"}
     else:

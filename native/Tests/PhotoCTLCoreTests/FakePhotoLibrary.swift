@@ -593,3 +593,15 @@ enum FakeFixtures {
         )
     }
 }
+
+/// The error code a command answers with, or nil when it succeeds.
+func errorCode(_ argv: [String], in library: FakePhotoLibrary) -> String? {
+    do {
+        _ = try HostedRunner.run(argv: argv, library: library)
+        return nil
+    } catch let error as PhotoCTLError {
+        return error.code
+    } catch {
+        return "other"
+    }
+}

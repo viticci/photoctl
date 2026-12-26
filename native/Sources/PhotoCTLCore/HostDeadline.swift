@@ -42,10 +42,7 @@ public enum HostDeadline {
         if HostRequestContext.clientHungUp() {
             throw PhotoCTLError.deadlineExceeded("The caller stopped waiting, so the command was stopped.")
         }
-        box.lock.lock()
-        let value = box.epoch
-        box.lock.unlock()
-        guard let value else { return }
+        guard let value = epoch else { return }
         if Date().timeIntervalSince1970 >= value {
             throw PhotoCTLError.deadlineExceeded(
                 "The hosted command exceeded its client deadline and was stopped."

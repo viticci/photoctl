@@ -426,19 +426,15 @@ def uninstall_client(client: str, *, dry_run: bool = False) -> dict[str, Any]:
             preferences.remove_mcp_client(client)
             return {"client": client, "ok": True}
         return {"client": client, "ok": False, "error": _cli_error(result, "codex mcp remove failed")}
-    if client == "claude-desktop":
-        path = _claude_desktop_config()
+    json_config = {
+        "claude-desktop": _claude_desktop_config,
+        "grok-build": _grok_build_config,
+        "antigravity": _antigravity_config,
+    }.get(client)
+    if json_config:
         if dry_run:
             return {"client": client, "ok": True, "dryRun": True}
-        merged = _merge_json(path, {}, remove=True)
-        if merged["ok"]:
-            preferences.remove_mcp_client(client)
-        return {"client": client, **merged}
-    if client in {"grok-build", "antigravity"}:
-        path = _grok_build_config() if client == "grok-build" else _antigravity_config()
-        if dry_run:
-            return {"client": client, "ok": True, "dryRun": True}
-        merged = _merge_json(path, {}, remove=True)
+        merged = _merge_json(json_config(), {}, remove=True)
         if merged["ok"]:
             preferences.remove_mcp_client(client)
         return {"client": client, **merged}

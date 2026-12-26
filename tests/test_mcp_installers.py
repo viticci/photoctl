@@ -241,9 +241,6 @@ def test_failed_duplicate_removal_does_not_report_success(home, monkeypatch):
     assert result['error'] == 'failed'
 
 
-# --- the 1.0 release review -------------------------------------------------
-
-
 def test_uninstall_leaves_an_app_photoctl_was_never_added_to(home, monkeypatch, capsys):
     """`claude mcp remove` fails when there is nothing to remove, and the
     failure printed as "claude-code: None", exit 1."""

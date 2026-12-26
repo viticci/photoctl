@@ -8,15 +8,15 @@ from photoctl.mcp import tailscale
 from photoctl.mcp.installers import PRIMARY_CLIENTS
 
 
-def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
+def _authorized_host(monkeypatch, tmp_path):
+    """An installed host that is ready and may read Photos. Only its presence is checked."""
+
     monkeypatch.setenv("PHOTOCTL_SUPPORT_DIR", str(tmp_path / "support"))
     monkeypatch.setenv("PHOTOCTL_APP_DIR", str(tmp_path / "Applications"))
-    monkeypatch.setenv("PHOTOCTL_CONFIG_DIR", str(tmp_path / "config"))
     host_bin = tmp_path / "Applications" / "PhotoCTL Capability Host.app" / "Contents" / "MacOS" / "PhotoCTL Capability Host"
     host_bin.parent.mkdir(parents=True)
-    host_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    host_bin.write_text("x", encoding="utf-8")
     host_bin.chmod(0o755)
-
     monkeypatch.setattr(
         "photoctl.onboard.host_status",
         lambda: {
@@ -28,11 +28,15 @@ def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
             "library": {"authorization": "authorized", "limited": False},
         },
     )
+
+
+def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
+    _authorized_host(monkeypatch, tmp_path)
+    monkeypatch.setenv("PHOTOCTL_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setattr(
         "photoctl.onboard.doctor_build",
         lambda for_agent=True: {"ok": True, "access": {"effective": {"ready": True, "route": "capabilityHost"}}},
     )
-    monkeypatch.setattr("photoctl.onboard.detected_ids", lambda: ["claude-code", "grok-build"], raising=False)
     monkeypatch.setattr("photoctl.mcp.installers.detected_ids", lambda: ["claude-code", "grok-build"])
     monkeypatch.setattr("photoctl.mcp.installers.configured_ids", lambda: ["grok-build"])
     monkeypatch.setattr(
@@ -60,23 +64,7 @@ def test_onboard_json_is_plan_only(monkeypatch, capsys, tmp_path):
 
 
 def test_onboard_no_mcp_skips_apps_and_tailscale(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("PHOTOCTL_SUPPORT_DIR", str(tmp_path / "support"))
-    monkeypatch.setenv("PHOTOCTL_APP_DIR", str(tmp_path / "Applications"))
-    host_bin = tmp_path / "Applications" / "PhotoCTL Capability Host.app" / "Contents" / "MacOS" / "PhotoCTL Capability Host"
-    host_bin.parent.mkdir(parents=True)
-    host_bin.write_text("x", encoding="utf-8")
-    host_bin.chmod(0o755)
-    monkeypatch.setattr(
-        "photoctl.onboard.host_status",
-        lambda: {
-            "available": True,
-            "ready": True,
-            "fullReady": True,
-            "protocolVersion": PROTOCOL_VERSION,
-            "permissions": {"photos": "authorized"},
-            "library": {"authorization": "authorized", "limited": False},
-        },
-    )
+    _authorized_host(monkeypatch, tmp_path)
     monkeypatch.setattr("photoctl.onboard.doctor_build", lambda for_agent=True: {"ok": True})
     monkeypatch.setattr("photoctl.onboard.run_doctor", lambda json_mode, for_agent: 0)
     assert main(["onboard", "--json", "--no-mcp"]) == 0

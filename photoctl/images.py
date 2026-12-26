@@ -319,8 +319,6 @@ def _pillow_image(image_bytes: bytes):  # type: ignore[no-untyped-def]
                 _reject_dimensions(*source.size)
                 source.load()
                 return ImageOps.exif_transpose(source).copy()
-    except ImageError:
-        raise
     except (
         Image.DecompressionBombError,
         Image.DecompressionBombWarning,

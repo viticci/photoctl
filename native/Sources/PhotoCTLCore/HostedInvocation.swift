@@ -429,16 +429,11 @@ public struct HostedInvocation: Sendable, Equatable {
             let range = try DateParser.rangeFromDays(days)
             query.asset.createdAfter = range.0
             query.asset.createdBefore = range.1
-        case "--album":
+        case "--album", "--album-id":
             if query.album != nil {
                 throw PhotoCTLError.invalidArgument("album", "use --album or --album-id, not both")
             }
-            query.album = .name(value)
-        case "--album-id":
-            if query.album != nil {
-                throw PhotoCTLError.invalidArgument("album", "use --album or --album-id, not both")
-            }
-            query.album = .identifier(value)
+            query.album = name == "--album" ? .name(value) : .identifier(value)
         case "--near":
             query.near = try Coordinate.parse(value)
         case "--radius", "--radius-km":
@@ -572,16 +567,11 @@ public struct HostedInvocation: Sendable, Equatable {
                 let range = try DateParser.rangeFromDays(days)
                 query.createdAfter = range.0
                 query.createdBefore = range.1
-            case "--album":
+            case "--album", "--album-id":
                 if query.album != nil {
                     throw PhotoCTLError.invalidArgument("album", "use --album or --album-id, not both")
                 }
-                query.album = .name(value)
-            case "--album-id":
-                if query.album != nil {
-                    throw PhotoCTLError.invalidArgument("album", "use --album or --album-id, not both")
-                }
-                query.album = .identifier(value)
+                query.album = item == "--album" ? .name(value) : .identifier(value)
             case "--limit":
                 guard let parsed = Int(value), parsed >= 1, parsed <= DuplicateQuery.maxLimit else {
                     throw PhotoCTLError.invalidArgument("limit", "expected 1...\(DuplicateQuery.maxLimit)")

@@ -10,17 +10,6 @@ struct ExtrasTests {
         try JSONDecoder().decode(type, from: try HostedRunner.run(argv: argv, library: library))
     }
 
-    private func code(_ argv: [String], _ library: FakePhotoLibrary) -> String? {
-        do {
-            _ = try HostedRunner.run(argv: argv, library: library)
-            return nil
-        } catch let error as PhotoCTLError {
-            return error.code
-        } catch {
-            return "other"
-        }
-    }
-
     // MARK: - lookup
 
     @Test func lookupAnswersEveryInputInOrder() throws {
@@ -40,8 +29,8 @@ struct ExtrasTests {
 
     @Test func lookupRefusesTooManyIds() {
         let ids = (1...(Lookup.maxIDs + 1)).map(String.init)
-        #expect(code(["lookup"] + ids, FakeFixtures.holidayLibrary()) == "invalid_argument")
-        #expect(code(["lookup"], FakeFixtures.holidayLibrary()) == "missing_argument")
+        #expect(errorCode(["lookup"] + ids, in: FakeFixtures.holidayLibrary()) == "invalid_argument")
+        #expect(errorCode(["lookup"], in: FakeFixtures.holidayLibrary()) == "missing_argument")
     }
 
     @Test func infoSaysWhichFieldsThisMacCannotRead() throws {
@@ -198,7 +187,7 @@ struct ExtrasTests {
 
     @Test func selectionTellsEveryReasonApart() throws {
         let library = FakeFixtures.holidayLibrary()
-        #expect(code(["selection"], library) == "photos_not_running")
+        #expect(errorCode(["selection"], in: library) == "photos_not_running")
 
         library.selectedIdentifiers = []
         #expect(try run(["selection"], library, as: SelectionPayload.self).selected == 0)
@@ -209,13 +198,13 @@ struct ExtrasTests {
         #expect(partial.notInLibrary == ["OTHER-LIBRARY/L0/001"])
 
         library.selectedIdentifiers = ["OTHER-LIBRARY/L0/001"]
-        #expect(code(["selection"], library) == "library_mismatch")
+        #expect(errorCode(["selection"], in: library) == "library_mismatch")
 
         library.selectedIdentifiers = ["asset/beach"]
         library.automation = .notDetermined
-        #expect(code(["selection"], library) == "automation_not_determined")
+        #expect(errorCode(["selection"], in: library) == "automation_not_determined")
         library.automation = .denied
-        #expect(code(["selection"], library) == "automation_denied")
+        #expect(errorCode(["selection"], in: library) == "automation_denied")
     }
 
     /// With limited access, a selection PhotoKit cannot see may be photos
