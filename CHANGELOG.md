@@ -2,6 +2,11 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
+## Unreleased
+
+- **The uninstaller checks the commands folders before it removes anything.** If it can't write to `~/bin` or `~/.local/bin`, it says so and stops, and PhotoCTL keeps working. It used to remove the app first and then stop with an error.
+- **An upgrade finds the app in the folder you chose**, also when you chose your own `PREFIX`. It used to add a second app in `PREFIX/Applications`, which would need its own Photos access.
+
 ## 1.2.0
 
 - **The `photoctl` command is in `~/.local/bin`.** It was in `~/bin`. MailCTL, NotesCTL, PhotoCTL, and RemCTL now all install the same way: commands in `~/.local/bin`, and everything else in Application Support.

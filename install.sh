@@ -88,18 +88,13 @@ path_entry() {
     esac
 }
 
-# With no commands folder named, use the installed copy's locations. The host's LaunchAgent has
-# the app and support folders. The support folder has a record of the commands
-# folder when somebody chose it; older versions kept none, so look in PATH too.
+# With no commands folder named, use the installed copy's. The host's LaunchAgent
+# has the support folder, which has a record of the commands folder when somebody
+# chose it. Older versions kept none, so look in PATH too.
 BIN_NAMED=1
 if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
     BIN_NAMED=0
     installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$HOME/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
-    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
-    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
-    if [[ -z "${PHOTOCTL_APP_DIR:-}" && "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
-        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
-    fi
     installed_support="$(/usr/bin/plutil -extract EnvironmentVariables.PHOTOCTL_SUPPORT_DIR raw -o - "$installed_agent" 2>/dev/null || true)"
     if [[ -z "${PHOTOCTL_SUPPORT_DIR:-}" && "$installed_support" == /* && -d "$installed_support" ]]; then
         PHOTOCTL_SUPPORT_DIR="$installed_support"
@@ -117,7 +112,6 @@ if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
             library="$(sed -n "s|.*sys\.path\.insert(0, '\"'\"'\(/.*\)/python'\"'\"').*|\1|p" "$launcher")"
             [[ "$library" == /*"$prefix_support" && -d "$library" ]] || continue
             PREFIX="${library%"$prefix_support"}"
-            PHOTOCTL_APP_DIR="${PHOTOCTL_APP_DIR:-$PREFIX/Applications}"
             PHOTOCTL_SUPPORT_DIR="$library"
         fi
         [[ ! -L "$folder/photoctl" ]] || folder="$(dirname "$launcher")"
@@ -133,6 +127,16 @@ if [[ -n "${PHOTOCTL_BIN_DIR:-}" ]]; then BIN_DIR="$PHOTOCTL_BIN_DIR"
 elif [[ -n "$PREFIX" ]]; then BIN_DIR="$PREFIX/bin"
 else BIN_DIR="$NEW_BIN"; fi
 PREFIX="${PREFIX:-$HOME}"
+# The host's LaunchAgent has the app's folder. A second app would need its own
+# Photos access.
+if [[ -z "${PHOTOCTL_APP_DIR:-}" ]]; then
+    installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$PREFIX/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
+    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
+    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
+    if [[ "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
+        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
+    fi
+fi
 # <<< Where PhotoCTL is.
 # The launcher replaces whatever is at this path, and a folder there (a
 # checkout cloned into ~/bin, say) would be deleted with everything in it.

@@ -289,6 +289,19 @@ def test_a_location_somebody_names_means_what_it_did(mac, variable, value, folde
     assert not list(mac.home.rglob(APP)) and not list(mac.home.rglob("PhotoCTL"))
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_an_install_with_its_own_prefix_and_app_folder_keeps_one_host_app(mac, named):
+    prefix, app = mac.home / "root", mac.home / "Shared/Apps" / APP
+    ok(mac.install(PREFIX=str(prefix), PHOTOCTL_APP_DIR=str(app.parent)))
+    again = {"path": f"{prefix}/bin", **({"PREFIX": str(prefix)} if named else {})}
+    ok(mac.install(**again))
+    assert list(mac.home.rglob(APP)) == [app]
+    agent = plistlib.loads((prefix / HOST_AGENT).read_bytes())
+    assert agent["ProgramArguments"][0] == f"{app}/Contents/MacOS/PhotoCTL Capability Host"
+    ok(mac.uninstall(**again))
+    assert not list(mac.home.rglob(APP)) and mac.commands("root/bin") == {}
+
+
 @pytest.mark.parametrize("found_by", ["PATH", "a link in ~/bin"])
 def test_an_upgrade_stays_in_a_custom_folder_from_an_older_version(mac, found_by):
     mac.older_install("my tools", "Shared/Apps")
@@ -367,6 +380,22 @@ def test_uninstall_after_an_upgrade_leaves_only_what_is_not_ours(mac):
     assert (mac.home / ".zprofile").read_text() == line.format("bin")
     assert sorted(path.name for path in (mac.home / SUPPORT).iterdir()) == ["id-index.json"]
     assert (mac.home / ".config/photoctl/config.json").exists()
+
+
+@pytest.mark.parametrize("folder", ["bin", ".local/bin"])
+def test_uninstall_changes_nothing_while_a_commands_folder_cannot_be_written(mac, folder):
+    mac.older_install()
+    ok(mac.install())
+    before, calls = mac.tree(), mac.log.read_text()
+    (mac.home / folder).chmod(0o555)
+    try:
+        result = mac.uninstall()
+        assert result.returncode == 1 and f"Nothing was removed: you can't write to {mac.home / folder}." in result.stderr
+        assert mac.tree() == before and mac.log.read_text() == calls
+    finally:
+        (mac.home / folder).chmod(0o755)
+    ok(mac.uninstall())
+    assert mac.commands("bin") == mac.commands(".local/bin") == {} and not list(mac.home.rglob(APP))
 
 
 def test_uninstall_removes_an_install_from_before_the_move(mac):

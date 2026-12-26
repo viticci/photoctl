@@ -60,18 +60,13 @@ path_entry() {
     esac
 }
 
-# With no commands folder named, use the installed copy's locations. The host's LaunchAgent has
-# the app and support folders. The support folder has a record of the commands
-# folder when somebody chose it; older versions kept none, so look in PATH too.
+# With no commands folder named, use the installed copy's. The host's LaunchAgent
+# has the support folder, which has a record of the commands folder when somebody
+# chose it. Older versions kept none, so look in PATH too.
 BIN_NAMED=1
 if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
     BIN_NAMED=0
     installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$HOME/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
-    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
-    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
-    if [[ -z "${PHOTOCTL_APP_DIR:-}" && "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
-        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
-    fi
     installed_support="$(/usr/bin/plutil -extract EnvironmentVariables.PHOTOCTL_SUPPORT_DIR raw -o - "$installed_agent" 2>/dev/null || true)"
     if [[ -z "${PHOTOCTL_SUPPORT_DIR:-}" && "$installed_support" == /* && -d "$installed_support" ]]; then
         PHOTOCTL_SUPPORT_DIR="$installed_support"
@@ -89,7 +84,6 @@ if [[ -z "${PREFIX:-}${PHOTOCTL_BIN_DIR:-}" ]]; then
             library="$(sed -n "s|.*sys\.path\.insert(0, '\"'\"'\(/.*\)/python'\"'\"').*|\1|p" "$launcher")"
             [[ "$library" == /*"$prefix_support" && -d "$library" ]] || continue
             PREFIX="${library%"$prefix_support"}"
-            PHOTOCTL_APP_DIR="${PHOTOCTL_APP_DIR:-$PREFIX/Applications}"
             PHOTOCTL_SUPPORT_DIR="$library"
         fi
         [[ ! -L "$folder/photoctl" ]] || folder="$(dirname "$launcher")"
@@ -105,6 +99,16 @@ if [[ -n "${PHOTOCTL_BIN_DIR:-}" ]]; then BIN_DIR="$PHOTOCTL_BIN_DIR"
 elif [[ -n "$PREFIX" ]]; then BIN_DIR="$PREFIX/bin"
 else BIN_DIR="$NEW_BIN"; fi
 PREFIX="${PREFIX:-$HOME}"
+# The host's LaunchAgent has the app's folder. A second app would need its own
+# Photos access.
+if [[ -z "${PHOTOCTL_APP_DIR:-}" ]]; then
+    installed_agent="${PHOTOCTL_LAUNCH_AGENT_DIR:-$PREFIX/Library/LaunchAgents}/net.macstories.photoctl.capability-host.plist"
+    installed_app="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$installed_agent" 2>/dev/null || true)"
+    installed_app="${installed_app%/Contents/MacOS/PhotoCTL Capability Host}"
+    if [[ "$installed_app" == /*"/PhotoCTL Capability Host.app" && -d "$installed_app" ]]; then
+        PHOTOCTL_APP_DIR="$(dirname "$installed_app")"
+    fi
+fi
 # <<< Where PhotoCTL is.
 # Every folder with commands of ours: with no location named, both defaults too.
 BIN_DIRS=("$BIN_DIR")
@@ -154,6 +158,28 @@ SKIP_LAUNCHSERVICES="${PHOTOCTL_SKIP_LAUNCHSERVICES:-0}"
     echo "PHOTOCTL_SKIP_LAUNCHSERVICES is allowed only with a non-home PREFIX." >&2; exit 2;
 }
 UID_NUM="$(id -u)"
+
+# Decide first: a link is ours because of the launcher it leads to.
+OURS=()
+for folder in "${BIN_DIRS[@]}"; do
+    for name in pctl photos photoctl; do
+        path="$folder/$name"
+        if is_ours "$path"; then
+            OURS+=("$path")
+        elif [[ "$name" == "photoctl" && -d "$path" ]]; then
+            echo "left $path in place: it is a folder, not the photoctl command"
+        elif [[ "$name" == "photoctl" && ( -e "$path" || -L "$path" ) ]]; then
+            echo "left $path in place: it is not PhotoCTL's"
+        fi
+    done
+    # Private files that were here before 1.2.0.
+    OURS+=("$folder/.photoctl-capability-host-app" "$folder/.photoctl-capability-host-signing-identity")
+done
+# Stop here if a command can't be removed, while everything still works.
+for path in "${OURS[@]}"; do
+    [[ ! -e "$path" && ! -L "$path" ]] || [[ -w "${path%/*}" ]] || \
+        fail "Nothing was removed: you can't write to ${path%/*}. Check who owns that folder, then run this uninstaller again."
+done
 
 # The Tailscale mount lives in Tailscale's own settings, outside every path
 # removed below. Left behind, it kept sending tailnet requests to this Mac's
@@ -212,22 +238,6 @@ fi
 remove_path "$AGENT_PATH"
 remove_path "$HTTP_AGENT_PATH"
 remove_path "$APP_PATH"
-# Decide first: a link is ours because of the launcher it leads to.
-OURS=()
-for folder in "${BIN_DIRS[@]}"; do
-    for name in pctl photos photoctl; do
-        path="$folder/$name"
-        if is_ours "$path"; then
-            OURS+=("$path")
-        elif [[ "$name" == "photoctl" && -d "$path" ]]; then
-            echo "left $path in place: it is a folder, not the photoctl command"
-        elif [[ "$name" == "photoctl" && ( -e "$path" || -L "$path" ) ]]; then
-            echo "left $path in place: it is not PhotoCTL's"
-        fi
-    done
-    # Private files that were here before 1.2.0.
-    OURS+=("$folder/.photoctl-capability-host-app" "$folder/.photoctl-capability-host-signing-identity")
-done
 for path in "${OURS[@]}"; do remove_path "$path"; done
 # install.sh --add-to-path put the commands folder in PATH. Other tools share it
 # and rely on the same line, so it goes only when nothing of theirs is left there.
