@@ -2,6 +2,10 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
+## Unreleased
+
+- **PhotoCTL works when it was installed with your own `PREFIX`.** `photoctl` looked for its app's connection in the default support folder, so every read failed unless `PHOTOCTL_SUPPORT_DIR` was set. It now uses the folder it was installed with. `PHOTOCTL_SUPPORT_DIR` still wins.
+
 ## 1.2.1
 
 - **The uninstaller checks the commands folders before it removes anything.** If it can't write to `~/bin` or `~/.local/bin`, it says so and stops, and PhotoCTL keeps working. It used to remove the app first and then stop with an error.

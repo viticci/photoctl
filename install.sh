@@ -482,11 +482,17 @@ rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$CLIENT_SOURCE" "$P
 # Generate shell literals rather than interpolating user paths into shell code.
 LAUNCH_PYTHON="$PYTHON"
 [[ -z "$PREBUILT" ]] || LAUNCH_PYTHON="$APP_PATH/Contents/Resources/Python/bin/python3.13"
-"$PYTHON" -B -I -S - "$BIN_STAGE/photoctl" "$LAUNCH_PYTHON" "$PYTHON_LIB" <<'PYLAUNCH'
+# The command looks for the host in the default support folder, so one installed
+# with another folder has to name it.
+CUSTOM_SUPPORT=""
+[[ "$SUPPORT_DIR" == "$HOME/Library/Application Support/PhotoCTL" ]] || CUSTOM_SUPPORT="$SUPPORT_DIR"
+"$PYTHON" -B -I -S - "$BIN_STAGE/photoctl" "$LAUNCH_PYTHON" "$PYTHON_LIB" "$CUSTOM_SUPPORT" <<'PYLAUNCH'
 import pathlib, shlex, sys
-path, python, library = sys.argv[1:]
+path, python, library, support = sys.argv[1:]
+name = "PHOTOCTL_SUPPORT_DIR"
+use_support = f"import os; os.environ[{name!r}] = os.environ.get({name!r}) or {support!r}; " if support else ""
 pathlib.Path(path).write_text("#!/bin/sh\nexec " + shlex.quote(python) + " -B -I -S -c " +
-    shlex.quote("import sys; sys.path.insert(0, " + repr(library) + "); from photoctl.cli import main; raise SystemExit(main())") + ' "$@"\n')
+    shlex.quote("import sys; sys.path.insert(0, " + repr(library) + "); " + use_support + "from photoctl.cli import main; raise SystemExit(main())") + ' "$@"\n')
 PYLAUNCH
 chmod 755 "$BIN_STAGE/photoctl"
 # The old command has to go on working even where it can't be replaced.
