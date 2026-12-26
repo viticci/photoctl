@@ -3,7 +3,7 @@ import Foundation
 import Testing
 import PhotoCTLCore
 
-/// Every suite that starts a `HostServer` is nested here. The server keeps
+/// Every suite that starts a `HostServer` or sets `HostDeadline` is nested here. The server keeps
 /// one request context for the whole process, which fits a host that
 /// answers one request at a time, but not test suites running side by side
 /// in one process: one suite's connection could clear another's

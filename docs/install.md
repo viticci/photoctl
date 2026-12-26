@@ -93,7 +93,8 @@ with the same address and token.
 If you chose your own folder with `PREFIX` or `PHOTOCTL_BIN_DIR`, the commands
 stay there. PhotoCTL also leaves alone any `pctl` or `photos` in
 `~/.local/bin` that belongs to another tool. If another tool has a `photoctl`
-there, the installer stops before it changes anything.
+there, the installer stops before it changes anything. If it can't write to
+`~/.local/bin`, the commands stay in `~/bin` until an upgrade that can.
 
 ### Go back to 1.1.1
 

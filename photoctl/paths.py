@@ -69,7 +69,11 @@ def bin_dir() -> Path:
         recorded = (support_dir() / "commands-folder").read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
         recorded = ""
-    return Path(recorded) if recorded.startswith("/") else home() / ".local" / "bin"
+    if recorded.startswith("/"):
+        return Path(recorded)
+    # An upgrade that can't write to ~/.local/bin leaves the commands in ~/bin.
+    current, older = home() / ".local" / "bin", home() / "bin"
+    return older if not (current / "photoctl").exists() and (older / "photoctl").exists() else current
 
 
 def cli_path() -> Path:

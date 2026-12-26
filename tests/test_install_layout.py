@@ -26,6 +26,8 @@ APP = "PhotoCTL Capability Host.app"
 MARKER = ".photoctl-capability-host-signing-identity"
 IDENTITY = "Developer ID Application: The Last Install (ABCDE12345)"
 OTHER_TOOL = "#!/bin/sh\necho another tool\n"
+#: The path the installer writes into the command: not a virtualenv's.
+PYTHON = getattr(sys, "_base_executable", "") or sys.executable
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -68,7 +70,7 @@ class Mac:
         (client / "cli.py").write_text("def main():\n    print('old')\n    return 0\n")
         code = f"import sys; sys.path.insert(0, {str(library)!r}); from photoctl.cli import main; raise SystemExit(main())"
         commands = self.home / folder
-        executable(commands / "photoctl", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B -I -S -c {shlex.quote(code)} "$@"\n')
+        executable(commands / "photoctl", f'#!/bin/sh\nexec {shlex.quote(PYTHON)} -B -I -S -c {shlex.quote(code)} "$@"\n')
         for name in ("pctl", "photos"):
             (commands / name).symlink_to("photoctl")
         (commands / MARKER).write_text(IDENTITY + "\n")
@@ -221,20 +223,51 @@ def test_two_names_for_one_folder_need_no_links(mac, link, target):
     assert mac.commands("bin") == {}
 
 
-@pytest.mark.parametrize("folder", [".local", ".local/bin", "bin"])
-def test_a_folder_that_cannot_be_written_stops_the_install(mac, folder):
-    mac.older_install()
+def install_with_a_locked(mac: Mac, folder: str) -> subprocess.CompletedProcess:
     (mac.home / folder).mkdir(parents=True, exist_ok=True)
-    before = mac.tree()
     (mac.home / folder).chmod(0o555)
     try:
-        result = mac.install()
+        return mac.install()
     finally:
         (mac.home / folder).chmod(0o755)
-    assert result.returncode == 1
-    assert f"PhotoCTL can't write to {mac.home / folder}, so nothing was changed." in result.stderr
+
+
+@pytest.mark.parametrize("folder", [".local", ".local/bin"])
+def test_the_commands_stay_in_bin_while_local_bin_cannot_be_written(mac, folder):
+    mac.older_install()
+    output = ok(install_with_a_locked(mac, folder))
+    assert f"PhotoCTL's commands stay in {mac.home}/bin, because {mac.home}/.local/bin can't be written." in output
+    assert mac.commands("bin") == NEW
+    assert plistlib.loads((mac.home / HTTP_AGENT).read_bytes()) == mac.service(mac.home / "bin/photoctl")
+    ok(mac.install())
+    assert mac.commands(".local/bin") == NEW
+
+
+def test_a_new_install_stops_when_local_bin_cannot_be_written(mac):
+    (mac.home / ".local/bin").mkdir(parents=True)
+    before = mac.tree()
+    result = install_with_a_locked(mac, ".local/bin")
+    assert result.returncode == 1 and "Nothing was changed: PhotoCTL's commands go in" in result.stderr
     assert mac.tree() == before
-    assert mac.run(mac.home / "bin/photoctl") == "old"
+
+
+@pytest.mark.parametrize("still_works", [True, False])
+def test_an_old_folder_that_cannot_be_written_keeps_a_command_that_works(mac, still_works):
+    """The old launcher works as it is unless it starts another Python."""
+    mac.older_install()
+    old = mac.home / "bin/photoctl"
+    if not still_works:
+        old.write_text(old.read_text().replace(PYTHON, "/another/python3"))
+    before = mac.tree()
+    result = install_with_a_locked(mac, "bin")
+    if still_works:
+        assert "They still work." in ok(result)
+        assert mac.run(old) == "new"
+        assert mac.commands(".local/bin") == NEW
+        assert (mac.home / SUPPORT / MARKER).read_text() == IDENTITY + "\n"
+    else:
+        assert result.returncode == 1 and "would stop working" in result.stderr
+        assert mac.tree() == before | {name: ("folder",) for name in (".local", ".local/bin")}
 
 
 @pytest.mark.parametrize("variable, value, folder", [
@@ -276,12 +309,15 @@ def test_only_the_app_folder_named_still_moves_the_commands(mac):
     assert f"--sign {IDENTITY}" in mac.log.read_text()
 
 
-@pytest.mark.parametrize("failure", ["host", "ctrl-c", "TERM"])
+@pytest.mark.parametrize("failure", ["host", "ctrl-c", "TERM", "service"])
 def test_an_upgrade_that_stops_half_way_puts_the_old_layout_back(mac, failure):
     mac.older_install()
     (mac.home / ".local/bin").mkdir(parents=True)
     before = mac.tree()
-    command = mac.installer("host" if failure == "host" else "hangup")
+    if failure == "service":  # Neither the new host nor the old one starts.
+        executable(mac.fakebin / "launchctl", f'#!/bin/sh\necho "launchctl $*" >> "{mac.log}"\n'
+                   '[ "$1" != print ] && [ "$1" != bootstrap ]\n')
+    command = mac.installer({"host": "host", "service": None}.get(failure, "hangup"))
     if failure == "ctrl-c":
         assert in_terminal(command, mac.env(), "WAITING", "\x03")[0] == 130
     else:
@@ -291,7 +327,7 @@ def test_an_upgrade_that_stops_half_way_puts_the_old_layout_back(mac, failure):
             assert any("WAITING" in line for line in process.stdout)
             os.killpg(process.pid, signal.SIGTERM)
         process.communicate(timeout=60)
-        assert process.returncode == (143 if failure == "TERM" else 1)
+        assert process.returncode == (143 if failure == "TERM" else 1), failure
     assert mac.tree() == before
     assert mac.run(mac.home / "bin/photoctl") == "old"
     assert mac.log.read_text().count("launchctl bootstrap") == 2  # The new host, then the old one again.
@@ -372,6 +408,8 @@ def test_the_command_knows_its_own_folder(monkeypatch, tmp_path, isolated_suppor
     monkeypatch.delenv("PREFIX")
     monkeypatch.setenv("HOME", str(tmp_path))
     assert paths.cli_path() == tmp_path / ".local/bin/photoctl"
+    executable(tmp_path / "bin/photoctl", "")  # An upgrade that could not move it.
+    assert paths.cli_path() == tmp_path / "bin/photoctl"
     (isolated_support_dir / "commands-folder").write_text("/opt/my tools\n")
     assert paths.cli_path() == Path("/opt/my tools/photoctl")
 

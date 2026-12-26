@@ -147,10 +147,25 @@ LINK_DIR=""
 if [[ "$BIN_NAMED" == "0" && "$BIN_DIR" == "$NEW_BIN" && ! "$OLD_BIN" -ef "$NEW_BIN" ]] && is_ours "$OLD_BIN/photoctl"; then
     LINK_DIR="$OLD_BIN"
 fi
-for folder in "$BIN_DIR" ${LINK_DIR:+"$LINK_DIR"}; do
-    while [[ ! -e "$folder" && "$folder" == /*/* ]]; do folder="$(dirname "$folder")"; done
-    [[ ! -d "$folder" || -w "$folder" ]] || fail "PhotoCTL can't write to $folder, so nothing was changed. Fix it with: sudo chown $(id -un) $(printf '%q' "$folder")"
-done
+# Whether we can write to a folder, or make it.
+can_write() {
+    local folder="$1"
+    while [[ ! -e "$folder" && ! -L "$folder" && "$folder" == /*/* ]]; do folder="$(dirname "$folder")"; done
+    [[ -d "$folder" && -w "$folder" ]]
+}
+BIN_CHOSEN=0
+[[ "$BIN_DIR" == "$NEW_BIN" ]] || BIN_CHOSEN=1
+LINKS_FIXED=0
+if [[ -n "$LINK_DIR" ]] && ! can_write "$LINK_DIR"; then
+    LINKS_FIXED=1
+fi
+if ! can_write "$BIN_DIR"; then
+    [[ -n "$LINK_DIR" && "$LINKS_FIXED" == "0" ]] && is_launcher "$LINK_DIR/photoctl" || \
+        fail "Nothing was changed: PhotoCTL's commands go in $BIN_DIR, and you can't write to it. Check who owns that folder, or choose another one with PHOTOCTL_BIN_DIR."
+    echo "PhotoCTL's commands stay in $LINK_DIR, because $BIN_DIR can't be written. A later upgrade moves them once it can."
+    BIN_DIR="$LINK_DIR"
+    LINK_DIR=""
+fi
 if [[ "$FROM_SOURCE" == "1" && -n "$PREBUILT" ]]; then
     echo "Choose --from-source or --prebuilt, not both." >&2; exit 2
 fi
@@ -365,7 +380,7 @@ AGENT_STAGE="$(mktemp -d "$LAUNCH_AGENT_DIR/.photoctl-agent-stage.XXXXXX")"
 BUILD_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/photoctl-build.XXXXXX")"
 SUPPORT_STAGE="$(mktemp -d "$SUPPORT_DIR/.photoctl-stage.XXXXXX")"
 LINK_STAGE=""
-[[ -z "$LINK_DIR" ]] || LINK_STAGE="$(mktemp -d "$LINK_DIR/.photoctl-stage.XXXXXX")"
+[[ -z "$LINK_DIR" || "$LINKS_FIXED" == "1" ]] || LINK_STAGE="$(mktemp -d "$LINK_DIR/.photoctl-stage.XXXXXX")"
 PYTHON_STAGE="$SUPPORT_STAGE/python"
 JOURNAL="$BUILD_STAGE/publish-journal"
 TRANSACTION_ACTIVE=0
@@ -400,7 +415,7 @@ for line in reversed(open(sys.argv[1], encoding="utf-8").read().splitlines()):
     except OSError:
         pass
 PY
-    fi
+    fi || echo "Some files could not be put back. Run the installer again." >&2
     # The host was stopped to swap it out. A failed install left it stopped,
     # and every hosted read failed until the next login.
     if [[ "$result" -ne 0 && "$HOST_STOPPED" == "1" && -f "$AGENT_PATH" ]]; then
@@ -470,6 +485,10 @@ pathlib.Path(path).write_text("#!/bin/sh\nexec " + shlex.quote(python) + " -B -I
     shlex.quote("import sys; sys.path.insert(0, " + repr(library) + "); from photoctl.cli import main; raise SystemExit(main())") + ' "$@"\n')
 PYLAUNCH
 chmod 755 "$BIN_STAGE/photoctl"
+# The old command has to go on working even where it can't be replaced.
+if [[ "$LINKS_FIXED" == "1" && ! "$LINK_DIR/photoctl" -ef "$BIN_DIR/photoctl" ]] && ! cmp -s "$BIN_STAGE/photoctl" "$LINK_DIR/photoctl"; then
+    fail "Nothing was changed: the photoctl in $LINK_DIR would stop working, and you can't write to that folder. Check who owns it, then run the installer again."
+fi
 ln -sfn photoctl "$BIN_STAGE/pctl"
 ln -sfn photoctl "$BIN_STAGE/photos"
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
@@ -478,7 +497,7 @@ elif [[ -n "$MARKER" ]]; then
     cp "$MARKER" "$SUPPORT_STAGE/$IDENTITY_NAME"
 fi
 [[ ! -f "$SUPPORT_STAGE/$IDENTITY_NAME" ]] || chmod 600 "$SUPPORT_STAGE/$IDENTITY_NAME"
-[[ "$BIN_DIR" -ef "$NEW_BIN" ]] || printf '%s\n' "$BIN_DIR" > "$SUPPORT_STAGE/commands-folder"
+[[ "$BIN_CHOSEN" == "0" || "$BIN_DIR" -ef "$NEW_BIN" ]] || printf '%s\n' "$BIN_DIR" > "$SUPPORT_STAGE/commands-folder"
 
 STAGED_AGENT="$AGENT_STAGE/$AGENT_LABEL.plist"
 AGENT_TEMPLATE="$SCRIPT_DIR/launchagent/net.macstories.photoctl.capability-host.plist"
@@ -544,7 +563,7 @@ for alias_name in ${ALIASES[@]+"${ALIASES[@]}"}; do
     add_pair "$BIN_STAGE/$alias_name" "$BIN_DIR/$alias_name"
 done
 # Scripts, AI apps and PATH lines can name ~/bin, so the commands stay there as links.
-if [[ -n "$LINK_DIR" ]]; then
+if [[ -n "$LINK_STAGE" ]]; then
     for name in photoctl pctl photos; do
         is_ours "$LINK_DIR/$name" || continue
         ln -s "$BIN_DIR/photoctl" "$LINK_STAGE/$name"
@@ -559,7 +578,7 @@ else
     add_removal "$BIN_RECORD"
 fi
 # Before 1.2.0 these were in the commands folder. Nothing reads the first.
-for folder in "$BIN_DIR" ${LINK_DIR:+"$LINK_DIR"}; do
+for folder in "$BIN_DIR" ${LINK_STAGE:+"$LINK_DIR"}; do
     add_removal "$folder/.photoctl-capability-host-app"
     add_removal "$folder/$IDENTITY_NAME"
 done
@@ -659,7 +678,11 @@ echo "  Host  $APP_PATH"
 echo "  Agent $AGENT_PATH"
 if [[ -n "$LINK_DIR" ]]; then
     echo
-    echo "The commands are in $BIN_DIR now. $LINK_DIR has links to them, so anything that uses the old path still works."
+    if [[ "$LINKS_FIXED" == "1" ]]; then
+        echo "The commands are in $BIN_DIR now. PhotoCTL can't write to $LINK_DIR, so the old ones there stay as they are. They still work."
+    else
+        echo "The commands are in $BIN_DIR now. $LINK_DIR has links to them, so anything that uses the old path still works."
+    fi
 fi
 echo
 echo "Start a new session in connected AI apps to load this version."
