@@ -258,6 +258,9 @@ def main(argv: list[str] | None = None) -> int:
         results.append(result)
         print(f"  {label}: {result.summary()['median']}s", file=sys.stderr, flush=True)
 
+    if not results:
+        raise SystemExit("nothing was measured: every case was skipped")
+
     report = {
         "binary": binary,
         "reps": args.reps,

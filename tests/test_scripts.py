@@ -227,6 +227,13 @@ def test_a_filter_that_matches_nothing_stops_the_benchmark(fake_binary):
         bench.main(["--bin", str(fake_binary()), "--only", "no-such-case"])
 
 
+def test_a_benchmark_whose_every_case_is_skipped_says_so(fake_binary, capsys):
+    """A library with no album skipped the only case, then crashed on an empty table."""
+    with pytest.raises(SystemExit, match="every case was skipped"):
+        bench.main(["--bin", str(fake_binary("[]")), "--reps", "1", "--only", "search --album"])
+    assert "search --album: skipped (this library has no album)" in capsys.readouterr().err
+
+
 def test_cold_mode_restarts_the_host_once_per_group(fake_binary, monkeypatch):
     restarts: list[str] = []
     monkeypatch.setattr(bench, "restart_host", lambda binary: restarts.append(binary))
@@ -614,6 +621,40 @@ def test_a_library_with_no_local_data_fails_the_preview_case_out_loud(matrix_bin
     outcome = feature_matrix.preview_case(binary, targets.preview_id, 5.0)
     assert not outcome.passed
     assert "locally available" in outcome.detail
+
+
+@pytest.mark.parametrize(
+    ("album", "passed", "detail"),
+    [
+        (None, False, "did not answer"),
+        ([], True, "skipped"),
+        ([{"id": 2}], False, "1 of them missing"),
+        ([{"id": 1}], True, "1 in the album"),
+    ],
+)
+def test_an_album_read_that_fails_is_not_an_empty_album(monkeypatch, album, passed, detail):
+    """A failed `--album` read used to pass as "skipped: the album is empty"."""
+    monkeypatch.setattr(
+        feature_matrix, "probe", lambda _binary, argv, timeout: album if "--album" in argv else [{"id": 1}]
+    )
+    outcome = feature_matrix.agreement_cases("photoctl", "Holiday", "1", None, None, 5.0)[0]
+    assert (outcome.passed, detail in outcome.detail) == (passed, True), outcome.detail
+
+
+def test_a_matrix_filter_that_matches_nothing_is_an_error(matrix_binary, capsys):
+    """A misspelled `--only` ran nothing, printed 0/0 and exited 0."""
+    binary = str(matrix_binary())
+    with pytest.raises(SystemExit, match="no-such-case"):
+        feature_matrix.main(["--bin", binary, "--only", "no-such-case"])
+    assert "features passed" not in capsys.readouterr().out
+
+
+def test_a_matrix_filter_that_matches_one_case_runs_it(monkeypatch, capsys):
+    monkeypatch.setattr(feature_matrix, "launcher_case", lambda _binary, _timeout: feature_matrix.Outcome(
+        feature_matrix.Case("install", "launcher", ["version"]), True, "", 0.0))
+    monkeypatch.setattr(feature_matrix, "discover", lambda _binary: feature_matrix.Targets("1", "Holiday"))
+    assert feature_matrix.main(["--bin", "photoctl", "--only", "launcher ignores the current directory"]) == 0
+    assert "1/1 features passed" in capsys.readouterr().out
 
 
 def test_every_matrix_case_that_expects_success_is_read_only():

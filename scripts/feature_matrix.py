@@ -668,10 +668,13 @@ def agreement_cases(
     # The album's own assets must be findable by its title. This is the
     # reproduction from the deep test report, finding 1.
     scoped_argv = ["search", "--album", album_title, "--json", "--limit", "500"]
-    scoped, _ = timed(scoped_argv)
+    scoped, scoped_seconds = timed(scoped_argv)
     text_argv = ["search", album_title, "--json", "--limit", "500"]
     by_title, seconds = timed(text_argv)
-    if not isinstance(scoped, list) or not scoped:
+    if not isinstance(scoped, list):
+        record("album title agrees with --album", scoped_argv, False,
+               f"--album {album_title!r} did not answer", scoped_seconds)
+    elif not scoped:
         record("album title agrees with --album", text_argv, True,
                f"skipped: --album {album_title!r} is empty", seconds)
     elif not isinstance(by_title, list):
@@ -1052,6 +1055,9 @@ def main(argv: list[str] | None = None) -> int:
     # there when a target for it exists.
     if targets.cloud_only_id and wanted("preview refuses an iCloud-only original"):
         record(preview_refusal_case(binary, targets.cloud_only_id, args.timeout))
+
+    if not outcomes:
+        raise SystemExit(f"nothing ran: --only {args.only!r} matches no case this library can test")
 
     failures = [o for o in outcomes if not o.passed]
     report = {
