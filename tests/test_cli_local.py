@@ -17,7 +17,7 @@ def test_version_json(capsys):
 
 
 def test_write_verbs_are_refused(capsys):
-    for verb in ("delete", "favorite", "import", "edit", "create-album"):
+    for verb in ("delete", "favorite", "import", "create-album"):
         capsys.readouterr()
         assert main([verb]) == 1
         error = json.loads(capsys.readouterr().err)

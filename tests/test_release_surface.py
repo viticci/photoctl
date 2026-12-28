@@ -196,21 +196,37 @@ def test_the_capability_scope_is_stated_identically(repo_root):
 # --- the read-only promise ------------------------------------------------
 
 
-def test_no_swift_source_calls_a_photokit_write(repo_root):
-    """The product promise is that the library is never modified.
+#: The library changes PhotoCTL makes, each allowed in one file.
+PHOTOKIT_WRITES = {
+    "performChanges": {"LivePhotoLibrary+Edit.swift", "LivePhotoLibrary+Mark.swift"},
+    "PHAssetChangeRequest": {"LivePhotoLibrary+Edit.swift"},
+    "PHAssetCollectionChangeRequest": {"LivePhotoLibrary+Mark.swift"},
+    "PHCollectionListChangeRequest": set(),
+    "PHAssetCreationRequest": set(),
+    "deleteAssets": set(),
+    "deleteAssetCollections": set(),
+    r"creationRequestForAsset\b": set(),
+    "isFavorite = !": set(),
+    "isFavorite = true": set(),
+    "isHidden = true": set(),
+}
+
+
+def test_a_photokit_write_is_an_edit_or_an_album_and_never_a_delete(repo_root):
+    """The product promise is that no original is ever changed or removed.
 
     The host also links Objective-C (`PhotoCTLObjC`), which could call
     PhotoKit just as well, so those sources are read too.
     """
-    offenders = []
     sources = repo_root / "native/Sources"
     paths = [path for pattern in ("*.swift", "*.m", "*.h") for path in sources.rglob(pattern)]
     assert any(path.suffix == ".m" for path in paths)
-    for path in paths:
-        text = path.read_text()
-        for needle in ("performChanges", "PHAssetChangeRequest", "PHAssetCollectionChangeRequest"):
-            if needle in text:
-                offenders.append(f"{path.name}: {needle}")
+    offenders = [
+        f"{path.name}: {needle}"
+        for path in paths
+        for needle, allowed in PHOTOKIT_WRITES.items()
+        if path.name not in allowed and re.search(needle, path.read_text())
+    ]
     assert offenders == []
 
 

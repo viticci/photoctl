@@ -33,6 +33,9 @@ public enum PhotoCTLError: Error, Equatable, Sendable {
     case cloudOnly(String)
     case exportFailed(String)
     case exportCancelled
+    case editingOff
+    case editedElsewhere
+    case editFailed(String)
 
     public var code: String {
         switch self {
@@ -67,13 +70,16 @@ public enum PhotoCTLError: Error, Equatable, Sendable {
         case .cloudOnly: return "cloud_only"
         case .exportFailed: return "export_failed"
         case .exportCancelled: return "export_cancelled"
+        case .editingOff: return "editing_off"
+        case .editedElsewhere: return "edited_elsewhere"
+        case .editFailed: return "edit_failed"
         }
     }
 
     public var message: String {
         switch self {
         case .unknownCommand(let name):
-            return "Unknown command \(name). PhotoCTL is read-only: it does not delete, favorite, import, or edit the library."
+            return "Unknown command \(name). PhotoCTL does not delete, favorite, or import photos."
         case .missingArgument(let name):
             return "Missing \(name)."
         case .invalidArgument(let name, let detail):
@@ -105,7 +111,7 @@ public enum PhotoCTLError: Error, Equatable, Sendable {
         case .invalidFrame:
             return "Capability Host returned an invalid IPC frame."
         case .refusedWrite:
-            return "PhotoCTL is read-only and does not change the Photos library."
+            return "PhotoCTL does not add, delete, or organize photos in the library."
         case .previewUnavailable(let detail):
             return detail
         case .deadlineExceeded(let detail):
@@ -134,6 +140,12 @@ public enum PhotoCTLError: Error, Equatable, Sendable {
             return detail
         case .exportCancelled:
             return "The export was cancelled before it finished. Nothing was left at the destination."
+        case .editingOff:
+            return "Editing is off. The user can turn it on with `photoctl edit on`."
+        case .editedElsewhere:
+            return "This photo already has an edit PhotoCTL did not make. PhotoCTL never replaces or removes another app's edit. The user can revert it in Photos first, which deletes that edit."
+        case .editFailed(let detail):
+            return detail
         }
     }
 

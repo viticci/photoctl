@@ -18,8 +18,10 @@ See [installation](docs/install.md) to install the CLI and grant Photos access.
 
 ## Changes
 
-- Keep PhotoKit in the signed host. Do not read `Photos.sqlite` or use
-  PhotoKit write APIs.
+- Keep PhotoKit in the signed host. Do not read `Photos.sqlite`.
+- PhotoKit write APIs belong only in `LivePhotoLibrary+Edit.swift` and
+  `LivePhotoLibrary+Mark.swift`, behind `photoctl edit on`. Never change an
+  original or delete a photo.
 - Record command additions or changes in [product constraints](docs/constraints.md).
 - Keep JSON results on stdout and errors with `status`, `code`, and
   `message` on stderr.

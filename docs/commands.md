@@ -3,8 +3,9 @@
 `photoctl --help` lists every command, and `photoctl COMMAND --help` lists
 its flags with examples. `pctl` and `photos` run the same program.
 
-PhotoCTL never changes the Photos library. `preview` and `export` write
-files outside it: `preview` replaces an existing file at `--out`, and
+PhotoCTL never changes an original in the Photos library. [`edit`](#edit), off
+until you turn it on, saves edits you can undo. `preview` and `export` write
+files outside the library: `preview` replaces an existing file at `--out`, and
 `export` never replaces one.
 
 ## Output
@@ -342,6 +343,160 @@ a file without access to your folders.
 In Terminal, `export` writes into any folder. The limit set with
 `photoctl mcp export-folders` is for AI apps.
 
+### `edit`
+
+Edits one photo in place. Photos keeps the original, and the edit syncs like
+any other.
+
+```bash
+photoctl edit on
+photoctl edit preview 42 --exposure 0.3 --shadows 20 --out ~/Desktop/42.jpeg
+photoctl edit apply 42 --exposure 0.3 --shadows 20
+photoctl edit apply 42 --crop 4:5 --crop-to 0.3,0.1,0.4,0.8
+photoctl edit preview 42 --layers @sky.json --out ~/Desktop/42.jpeg
+photoctl edit undo 42
+photoctl edit revert 42
+photoctl edit off
+```
+
+| Action | What it does |
+| --- | --- |
+| `on`, `off` | Allow edits, or stop them. Off by default. `status` without an id says which |
+| `status ID` | The settings and layers on the photo, and whose edit it is |
+| `preview ID --out FILE` | Draws the edit as a JPEG. Saves nothing in Photos |
+| `apply ID` | Saves the edit on the photo |
+| `undo ID` | Goes back one PhotoCTL edit, up to 20. Past those it stops, and `revert` is left |
+| `revert ID` | Removes PhotoCTL's edits and shows the original |
+
+A `preview` without settings shows the photo as it is and lists its
+[ready layers](#layers).
+
+`photoctl edit --help` lists the sliders and their ranges. `--straighten` is in
+degrees, clockwise.
+
+`--crop` takes a shape: `1:1`, `4:5`, `16:9`, or any other `WIDTH:HEIGHT`, or
+`original` for the photo's own. It keeps the largest part of that shape that
+fits, so `4:3` takes a wide slice of a tall photo, and `3:4` a tall one of a
+wide photo. The shape stays exact when the photo is straightened too.
+
+`--crop-to X,Y,W,H` says what has to stay in: a box in fractions of the uncropped photo from its
+top left. The crop is the smallest of its shape that holds the box. When the shape cannot
+hold all of it, the crop is as large as it can be and the result says so. To set the crop by
+hand instead, `--crop-scale N` makes it smaller, and `--crop-center X,Y` moves its middle, in
+fractions of the straightened photo. Results give the size in pixels, how much of the photo is left,
+and a warning under 3,000 pixels, which is too small for a full page.
+
+`--neutral X,Y` takes a point on something that should be white or gray, in the same
+fractions as `--crop-to`, and works out `--warmth` and `--tint`. Choose one in the same light as the rest,
+with some detail left. It refuses a point that would tint the rest of the photo.
+
+- **Edits build on each other.** Settings land on top of PhotoCTL's last edit,
+  always drawn again from the original. 0 clears a slider,
+  `--crop original --crop-to 0,0,1,1` clears the crop, and `--fresh` starts over.
+- **Check detail with `--zoom X,Y`.** With `preview`, it shows that part of the
+  edited photo at full resolution, as `apply` would save it. X and Y are measured on
+  the picture as shown, after any crop, and not on the whole photo as `--crop-to` is.
+- **Show the change with `--compare`.** With `preview`, it puts the original and
+  the edit in one picture, and below them up to four small faces, before and after.
+- **Go on from a preview with `--draft ID`.** Each `preview` prints a draft id.
+  `apply --draft ID` saves exactly what it drew, and another `preview` can add
+  to it. `--draft latest` is the last one of that photo. A `preview` of only an id shows what is
+  saved, and names the last draft when that is something else. The host keeps the last
+  400 you used, until it quits.
+- **A tilted horizon is pointed out.** A `preview` of only an id gives the `--straighten`
+  that would level it, up to 3 degrees. Check it: a slope or a wall seen from the side can fool it.
+- **Small faces are drawn larger below a `preview`**, to check eyes, focus, and skin.
+- **Other edits are safe.** A photo edited in Photos or another app fails with
+  `edited_elsewhere`. Other apps see PhotoCTL's edit as a finished picture, not
+  as sliders.
+- **RAW and HDR.** RAW files are developed with Apple's RAW engine. An edit of an
+  iPhone's RAW starts from the picture the iPhone made of it, and takes shadows
+  and changes in light and color from the RAW data. Photos on a Mac can show an
+  upright RAW a little darker, because it develops those itself. On macOS 15
+  or later an edit of a photo with an HDR gain map keeps its HDR.
+- **Not supported:** videos, Live Photos, animated images, and pictures with
+  transparent parts, because the edit would lose what makes them so. Portrait
+  blur that Photos keeps as an edit counts as one, so that photo fails with
+  `edited_elsewhere`.
+- **Nothing is downloaded** without `--icloud`, neither the original nor an edit
+  that is still in iCloud.
+- **A saved picture is checked first.** PhotoCTL compares it with a smaller drawing
+  of the edit and saves nothing when a large part is wrong. A small fault can pass.
+
+#### Layers
+
+A layer edits part of a photo. `--layers` takes them as a JSON list, or
+`@FILE`:
+
+```json
+[
+  {"name": "sky", "areas": [{"kind": "sky"}], "settings": {"exposure": -0.5, "clarity": 15}},
+  {"name": "suitcase", "areas": [{"kind": "object", "points": [[0.6, 0.63]]}], "settings": {"exposure": 0.3}, "amount": 80},
+  {"name": "edges", "areas": [{"kind": "oval", "box": [0.1, 0.1, 0.8, 0.8], "invert": true}], "settings": {"exposure": -0.4}}
+]
+```
+
+**Ready layers need no `areas`.** A `preview` that does not go on from a draft
+finds what the photo shows and lists it: `sky`, `all but sky`, `person` (or `person 1`,
+`person 2`, from left to right), `face` or `faces`, `skin`, `hair`, `subject`,
+and `background`, each with how much of the photo it covers and where. Name one
+to use it: `{"name": "sky", "settings": {"exposure": -0.5}}`. One you do not
+name changes nothing and is not saved.
+
+A photo can have any number of layers. They are drawn in order, after the
+settings for the whole photo and before straighten and crop. `settings` takes
+every slider except straighten, under its JSON name (`blackPoint`,
+`noiseReduction`), and `amount` is the layer's strength in percent.
+
+Like settings, layers build on the last edit. A name that exists changes that
+layer, and only in what you give; `areas` replaces all of its areas. A new name
+adds a layer on top. `{"name": "sky", "remove": true}` removes one.
+
+| `kind` | Covers | Fields |
+| --- | --- | --- |
+| `linear` | A gradient: full strength at the first point, none at the second | `points` |
+| `oval` | An ellipse. Its outer half fades out; `feather` (50) makes that more or less | `box`, `angle`, `feather` |
+| `polygon` | An outline | `points` |
+| `brush` | A stroke through the points | `points`, `size` |
+| `color` | Everything the color of the points | `points`, `tolerance` (25) |
+| `brightness` | A range of brightness | `from`, `to` |
+| `object` | Any object: name a point on it, or a box around it. More `points`, and `exclude`, refine it. macOS 27 | `points`, `exclude`, `box` |
+| `subject`, `person` | What stands out, or people. `points` choose which | `points` |
+| `face`, `eyes`, `lips` | Those of every face, or of the faces at `points`. `face` is a soft oval | `points` |
+| `sky`, `skin`, `hair`, `teeth`, `glasses` | What the camera marked, in HEIC and Apple ProRAW files. A photo with a sky usually carries it, and portraits carry the others | |
+| `depth` | A range from far (0) to near (1), in portraits | `from`, `to` |
+
+- Positions are fractions of the whole photo from its top left, before
+  straighten and crop: `[x, y]`, or `[x, y, width, height]` for a box.
+  `preview --uncropped` shows the photo that way.
+- Several areas in one layer combine in order: `"combine"` is `add`,
+  `subtract`, or `intersect`. `"invert": true` takes everything else, and
+  `feather` (0 to 100) softens an edge.
+- `preview --highlight NAME` shows in red what a layer covers, or a ready layer
+  you have not used yet, and prints how much of the whole photo that is.
+  `--json` adds the layer's areas.
+  Look before you trust an area PhotoCTL found.
+- PhotoCTL finds an area once and stores it with the edit. It does not move
+  when other settings change.
+- Areas are found on this Mac. The first use of `object` lets macOS download
+  Apple's model for it, about 55 MB.
+
+### `mark`
+
+```bash
+photoctl mark best 42 43
+photoctl mark delete 44
+photoctl mark delete 44 --undo
+```
+
+Puts up to 100 photos in an album, which it makes when there is none, and `--undo`
+takes them out. There are three, and it fills no other: `delete` is To Delete, `best`
+is Best Photos, and `retouch` is To Retouch, for photos with something in them that
+only a retouching app can remove. An album of that name you made yourself is used
+too, so `--undo` can take out a photo you put there. It deletes nothing: open the album in Photos, on any
+of your devices, and decide there. `delete` leaves favorites alone. All need
+`photoctl edit on`.
+
 ### `match`
 
 Says whether a photo or video file is already in the library. It reads the
@@ -475,7 +630,8 @@ Deleting that file assigns the numbers again, to different assets.
 
 ## Writes to the Photos library
 
-There are none. `delete`, `favorite`, `import`, `edit`, `add`,
+Only [`edit`](#edit), which keeps the original, and [`mark`](#mark), which fills an
+album. PhotoCTL never deletes a photo. `delete`, `favorite`, `import`, `add`,
 `create-album`, and similar words are refused with `code: "read_only"`.
 
 ## Images

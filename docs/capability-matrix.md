@@ -81,5 +81,7 @@ that changes between macOS releases, so PhotoCTL doesn't: it never opens
 
 ## Library writes
 
-PhotoCTL does not create albums, change album membership, edit titles,
-captions, keywords, favorites or dates, import files, or delete.
+After `photoctl edit on`, `edit` saves an edit of a photo that can be undone, and
+`mark` fills the album To Delete, Best Photos, or To Retouch. PhotoCTL does not
+change any other album, or titles, captions, keywords, favorites or dates,
+import files, or delete.

@@ -6,13 +6,22 @@ explains how they are implemented.
 Display name: **PhotoCTL**. Command: `photoctl`. Aliases: `pctl`, `photos`.
 Docs and agent instructions use `photoctl`.
 
-Tagline (splash): **Apple Photos, read-only, from the terminal.**
+Tagline (splash): **Apple Photos, from the terminal.**
 
-## The library is read-only
+## Originals never change
 
-- PhotoCTL never calls `performChanges` or any other PhotoKit write API.
-- Words that would change the library (`delete`, `favorite`, `unfavorite`,
-  `import`, `edit`, `add`, `create-album`, and the like) are refused with
+- `edit` saves an in-place edit of one photo through `PHContentEditingOutput`,
+  which keeps the original. `mark` fills one of three albums. PhotoKit's change
+  API is used in `LivePhotoLibrary+Edit.swift` and `LivePhotoLibrary+Mark.swift`
+  and nowhere else.
+- Both are off until the user runs `photoctl edit on`. The host enforces it.
+- PhotoCTL never replaces or removes an edit it did not make.
+- An edit stores all it needs to be drawn again from the original. An area found
+  by Vision is stored, not found again.
+- Every edit can be undone: `undo` steps back up to 20 versions, and never
+  jumps to the original past one it no longer has. `revert` restores the original.
+- Words that would add, remove, or organize photos (`delete`, `favorite`,
+  `unfavorite`, `import`, `add`, `create-album`, and the like) are refused with
   `code: "read_only"`, in the client and again in the host.
 - `preview` and `export` write new files outside the library. `export`
   never replaces a file.
@@ -60,9 +69,9 @@ Do not add, rename, or alias a command without updating this list, the
 | Runs in | Commands |
 | --- | --- |
 | The host | `albums`, `folders`, `show`, `recent`, `search`, `info`, `resources`, `favorites`, `stats`, `lookup`, `duplicates`, `selection` |
-| The client | `splash`, `help`, `version`, `doctor`, `capabilities`, `onboard`, `permissions`, `preview`, `export`, `match`, `mcp`, `completion` |
+| The client | `splash`, `help`, `version`, `doctor`, `capabilities`, `onboard`, `permissions`, `preview`, `edit`, `export`, `mark`, `match`, `mcp`, `completion` |
 
-`preview` and `export` run in the client and ask the host for the bytes.
+`preview`, `edit`, `mark`, and `export` run in the client and ask the host for the work.
 
 ## Output contract
 
@@ -85,13 +94,17 @@ takes an asset accepts all three.
 
 ## MCP
 
-- The server is named `photoctl`. [MCP](mcp.md) lists its 18 tools.
+- The server is named `photoctl`. [MCP](mcp.md) lists its 18 tools,
+  and four more while editing is on.
 - On MCP 2026-07-28 the server also serves the `photos` skill from
   `photoctl/skills/photos/SKILL.md`, so the installed package carries it.
   Legacy sessions are offered no skill.
 - Every tool is `readOnlyHint: true` except `photoctl_export`, which
-  creates files (`readOnlyHint: false`) and never replaces one
-  (`destructiveHint: false`).
+  creates files and never replaces one, `photoctl_edit_apply` and
+  `photoctl_edit_undo`, which save edits and keep the original, and
+  `photoctl_mark`, which fills one of three albums and deletes nothing.
+  `photoctl_edit_undo` and `photoctl_mark` are `destructiveHint: true`: they can
+  take back an edit, or take a photo out of an album.
 - `photoctl_run` takes exact argv items, with no shell. It allows the host
   commands plus `doctor` and `capabilities`, and refuses everything else.
 - The remote endpoint listens on loopback only, behind Tailscale Serve

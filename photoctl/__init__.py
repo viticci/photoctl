@@ -1,4 +1,4 @@
-"""Read-only Apple Photos CLI."""
+"""Apple Photos CLI, read-only unless editing is on."""
 
 from __future__ import annotations
 

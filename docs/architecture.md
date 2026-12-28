@@ -48,8 +48,9 @@ them. Run doctor for diagnosis. Reinstalling is not a timeout repair.
 ## Photos access
 
 PhotoKit requires `PHAccessLevel.readWrite` to read a library. PhotoCTL
-never calls `performChanges`. Library data remains unchanged, including
-when it exports files. `selection` also needs the host's Automation
+calls `performChanges` only for `edit` and `mark`, which are off until the user
+runs `photoctl edit on`. Originals never change, and exporting files changes
+nothing in the library. `selection` also needs the host's Automation
 permission to query the Photos app through Apple Events.
 
 The host reads albums, folders, metadata, resource information, and images.

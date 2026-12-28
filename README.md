@@ -2,9 +2,9 @@
 
 # PhotoCTL
 
-PhotoCTL gives you – and your AI agents – read-only access to Apple Photos. You can browse albums, search your library, inspect each photo's metadata, preview images right in the terminal, find files you imported twice, and copy originals out of Photos. You can do all of this from Terminal or from Claude, Codex, Grok Build, Antigravity, and other AI apps.
+PhotoCTL gives you – and your AI agents – access to Apple Photos, read-only unless you turn on editing. You can browse albums, search your library, inspect each photo's metadata, preview images right in the terminal, find files you imported twice, and copy originals out of Photos. You can do all of this from Terminal or from Claude, Codex, Grok Build, Antigravity, and other AI apps.
 
-My Photos library holds over 46,000 photos and nearly 2,000 videos. I wanted my agents to work with it the way I do: find the screenshot with a boarding pass in it, look at an image before deciding what to do with it, or pull out an original file for an article. Photos doesn't let other apps do any of this without a permission of their own, and I didn't want to hand one to every agent and terminal on my Mac. Most of all, I wanted a guarantee that nothing would ever change my library. **PhotoCTL is read-only by design**: it can't edit, favorite, import, or delete anything in Photos.
+My Photos library holds over 46,000 photos and nearly 2,000 videos. I wanted my agents to work with it the way I do: find the screenshot with a boarding pass in it, look at an image before deciding what to do with it, or pull out an original file for an article. Photos doesn't let other apps do any of this without a permission of their own, and I didn't want to hand one to every agent and terminal on my Mac. Most of all, I wanted a guarantee that nothing would ever change my library. **PhotoCTL is read-only until you say otherwise**: it can't favorite, import, or delete anything in Photos, and editing is off until you turn it on. An edit never touches the original.
 
 Everything goes through **PhotoCTL Capability Host**, a small signed app that holds the Photos permission. You grant access to that one app, and Terminal, scripts, and AI apps all use it. None of them need permissions of their own, and PhotoCTL never asks for Full Disk Access.
 
@@ -36,7 +36,7 @@ export PATH="$PATH:$HOME/.local/bin"
 
 Setup asks for up to two permissions, both for 'PhotoCTL Capability Host':
 
-- **Photos** lets PhotoCTL read your library. System Settings will call this 'Read and Write' access. That's because Apple's PhotoKit framework has no read-only option for the whole library. PhotoCTL only calls the read APIs.
+- **Photos** lets PhotoCTL read your library. System Settings will call this 'Read and Write' access. That's because Apple's PhotoKit framework has no read-only option for the whole library. PhotoCTL only calls the read APIs, unless you turn on editing.
 - **Automation for Photos** (optional) lets PhotoCTL ask the Photos app what you've selected, for `photoctl selection`. Nothing else needs it.
 
 Never grant Photos access to Terminal, Python, or an AI app; if an agent asks you to, it's wrong. When setup is done, check everything with:
@@ -119,7 +119,11 @@ The last command removes a duplicate user connection if you previously connected
 
 ## How it keeps your library safe
 
-PhotoCTL reads your library through PhotoKit, Apple's framework for photo apps, inside the signed host. It never calls PhotoKit's write APIs, and it never opens the Photos database on disk. Commands that would change your library, such as `delete`, `favorite`, or `import`, are refused with a `read_only` error.
+PhotoCTL reads your library through PhotoKit, Apple's framework for photo apps, inside the signed host. It never opens the Photos database on disk. Commands such as `delete`, `favorite`, or `import` are refused with a `read_only` error.
+
+PhotoCTL can also edit a photo in place, but only after you run `photoctl edit on`. An edit never touches the original: it is saved beside it, as edits in Photos are, and **Revert to Original** removes it. An edit can change the whole photo or parts of it, such as the sky, a face, or one object, in as many layers as you like. PhotoCTL refuses to edit a photo that already has an edit from Photos or another app. The [command guide](docs/commands.md#edit) has the sliders.
+
+With the same switch on, `photoctl mark` collects photos in an album for you to go through: To Delete, Best Photos, or To Retouch. PhotoCTL never deletes a photo; you do, in Photos.
 
 ![Claude explaining that it can't delete photos because PhotoCTL is read-only](https://cdn.macstories.net/images/uploads/2026/11/10/photoctl-claude-read-only-1794309154564-bcc11454bf.png)
 

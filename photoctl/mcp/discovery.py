@@ -26,10 +26,12 @@ ASSET_PREFIX = "photoctl://asset/"
 GUIDE = """\
 # PhotoCTL for agents
 
-PhotoCTL reads the Apple Photos library on this Mac. It never changes the
-library. `photoctl_export` is the one tool that writes, and it writes new
-files inside the folders the user allowed (`~/Pictures/PhotoCTL` unless they
-changed the list). It never replaces a file.
+PhotoCTL reads the Apple Photos library on this Mac. It never changes an
+original. `photoctl_export` writes new files inside the folders the user allowed
+(`~/Pictures/PhotoCTL` unless they changed the list). It never replaces a file.
+If photoctl_edit tools are listed, the user turned on reversible photo edits:
+preview first, then save its draft. `layers` edit parts of a photo; `highlight`
+shows what one covers.
 
 - Rows carry a numeric `id`. Pass it to photoctl_show, photoctl_info,
   photoctl_lookup (several at once), photoctl_preview (see the image), and

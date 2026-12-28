@@ -1,6 +1,6 @@
 # Security policy
 
-PhotoCTL is a local, read-only macOS tool. It reads the current user’s
+PhotoCTL is a local macOS tool. It reads the current user’s
 Apple Photos library through PhotoKit inside a signed app. Please do not
 open a public issue that includes someone else’s photos or library
 identifiers.
@@ -33,12 +33,40 @@ not a sandbox against other processes already running as you.
 The host Info.plist ships `NSPhotoLibraryUsageDescription`. It does not
 ship `NSPhotoLibraryAddUsageDescription`.
 
-## No write APIs
+## Two writes: a reversible edit, and three albums
 
-PhotoCTL does not call `performChanges` or any other PhotoKit mutation.
-There is no CLI or MCP tool that favorites, deletes, imports, or edits
-the library. Write verbs fail with `code: "read_only"`.
-`photoctl_run` refuses `mcp`, `onboard`, `permissions`, `help`,
+There is no CLI or MCP tool that favorites, deletes, imports, or organizes
+photos. Those verbs fail with `code: "read_only"`.
+
+`edit` saves an in-place edit of one photo, or removes one PhotoCTL made:
+
+- It is off by default. Only `photoctl edit on` in Terminal turns it on, by
+  creating `editing-enabled` in the support directory. The host checks for that
+  file on every request, and no MCP tool can create it. Another process running
+  as you can: this is a guard against mistakes, not a sandbox.
+- It is on for every app connected to PhotoCTL, including those on other devices
+  over Tailscale or a proxy of yours. Anyone who holds the endpoint's token can then
+  edit and mark photos. Uninstalling turns it off.
+- It uses `PHContentEditingOutput`, so Photos keeps the original. The settings
+  are stored with the photo, along with up to 20 earlier versions of them. So
+  are the areas its layers cover, as small gray pictures, which can show the
+  outline of a person or an object.
+- Areas are found on this Mac with Apple's Vision. The first use of `object`
+  asks macOS to download Apple's model; the photo is not sent anywhere.
+- A photo with an edit PhotoCTL did not make is refused with
+  `edited_elsewhere`, checked again just before saving. When the edit cannot be
+  read, nothing is saved either.
+- A picture is compared with a smaller drawing of the edit before it is saved.
+  This catches a large part drawn wrong, not a small one.
+
+`mark` puts photos in the album To Delete, Best Photos, or To Retouch, or takes them
+out. It needs the same switch, fills no other album, and deletes nothing. It uses an
+album of that name the user already has.
+
+`performChanges` appears in two source files, `LivePhotoLibrary+Edit.swift` and
+`LivePhotoLibrary+Mark.swift`; a test enforces it.
+
+`photoctl_run` refuses `edit`, `mark`, `mcp`, `onboard`, `permissions`, `help`,
 `splash`, `completion`, `preview`, `export`, `match`, and writes.
 
 ## File output

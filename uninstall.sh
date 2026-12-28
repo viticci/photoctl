@@ -283,6 +283,8 @@ remove_path "$SUPPORT_DIR/python"
 remove_path "$SUPPORT_DIR/.photoctl-capability-host-signing-identity"
 remove_path "$SUPPORT_DIR/commands-folder"
 remove_path "$SOCKET_PATH"
+# A later install starts with editing off, as a first one does.
+remove_path "$SUPPORT_DIR/editing-enabled"
 if [[ -d "$SUPPORT_DIR" && -z "$(find "$SUPPORT_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
     remove_path "$SUPPORT_DIR"
 fi

@@ -364,6 +364,24 @@ final class FakePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
         )
     }
 
+    /// Edits this fake has saved, keyed by `localIdentifier`.
+    var edits: [String: EditRecord] = [:]
+
+    func edit(token: String, command: EditCommand, cancelled: @escaping () -> Bool) throws -> EditPayload {
+        let row = try snapshot(for: token).row
+        let next = try command.outcome(from: edits[row.localIdentifier])
+        if command.action.saves { edits[row.localIdentifier] = next }
+        return EditPayload(id: row.id, localIdentifier: row.localIdentifier, action: command.action, edit: next == nil ? "none" : "photoctl", record: next, saved: command.action.saves)
+    }
+
+    var marked: [MarkAlbum: Set<Int>] = [:]
+
+    func mark(_ mark: MarkAlbum, tokens: [String], undo: Bool) throws -> MarkPayload {
+        let rows = try tokens.map { try snapshot(for: $0).row }
+        if undo { marked[mark, default: []].subtract(rows.map(\.id)) } else { marked[mark, default: []].formUnion(rows.map(\.id)) }
+        return MarkPayload(mark, ids: rows.map(\.id), undone: undo, count: marked[mark, default: []].count)
+    }
+
     func requestPreview(token: String, width: Int, allowNetwork: Bool) throws -> Data {
         _ = try requireRead()
         let snapshot = try snapshot(for: token)

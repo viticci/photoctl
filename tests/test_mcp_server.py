@@ -22,7 +22,7 @@ import pytest
 from fakes import FakeCapabilityHost, ok_run
 from photoctl.mcp import jsonrpc, protocol
 from photoctl.commands import MAX_OFFSET
-from photoctl.mcp.catalog import MCP_TOOL_NAMES, TOOLS, TOOLS_BY_NAME
+from photoctl.mcp.catalog import TOOLS, TOOLS_BY_NAME
 from photoctl.mcp.executor import Executor, _force_json
 from photoctl.mcp.jsonrpc import (
     INTERNAL_ERROR,
@@ -304,15 +304,17 @@ def test_an_executor_failure_becomes_an_internal_error():
 
 def test_every_tool_is_listed(dispatcher):
     listed = dispatcher.handle(request("tools/list"))["result"]["tools"]
-    assert [tool["name"] for tool in listed] == list(MCP_TOOL_NAMES)
+    assert [tool["name"] for tool in listed] == [tool.name for tool in TOOLS if not tool.editing]
 
 
 @pytest.mark.parametrize("spec", TOOLS, ids=lambda spec: spec.name)
 def test_every_tool_declares_whether_it_writes(spec):
-    """Only export writes, and only new files: nothing is destructive."""
+    """Only undo and mark can take something away: an edit, or a photo from an album."""
     descriptor = spec.descriptor()
-    assert descriptor["annotations"]["readOnlyHint"] is (spec.name != "photoctl_export")
-    assert descriptor["annotations"]["destructiveHint"] is False
+    assert descriptor["annotations"]["readOnlyHint"] is (
+        spec.name not in {"photoctl_export", "photoctl_edit_apply", "photoctl_edit_undo", "photoctl_mark"}
+    )
+    assert descriptor["annotations"]["destructiveHint"] is (spec.name in {"photoctl_edit_undo", "photoctl_mark"})
     assert descriptor["outputSchema"] == TOOL_OUTPUT_SCHEMA
     assert descriptor["description"].strip()
 
@@ -329,7 +331,7 @@ def test_a_tool_call_needs_a_name(dispatcher):
 def test_an_unknown_tool_lists_the_real_ones(dispatcher):
     error = dispatcher.handle(request("tools/call", {"name": "photoctl_delete"}))["error"]
     assert error["code"] == INVALID_PARAMS
-    assert error["data"]["availableTools"] == list(MCP_TOOL_NAMES)
+    assert error["data"]["availableTools"] == [tool.name for tool in TOOLS if not tool.editing]
 
 
 def test_a_tool_call_reports_its_payload_both_ways(dispatcher):

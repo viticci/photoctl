@@ -205,6 +205,8 @@ public final class HostServer: @unchecked Sendable {
             try HostIO.writeAll(fd, try HostFrame.encodeObject(response))
         } catch let error as PhotoCTLError {
             try? HostIO.writeAll(fd, try HostFrame.encode(HostErrorResult(error)))
+        } catch let error as DecodingError {
+            try? HostIO.writeAll(fd, try HostFrame.encode(HostErrorResult(.invalidArgument("request", error.plainReason))))
         } catch {
             try? HostIO.writeAll(
                 fd,
@@ -423,4 +425,17 @@ private func readObject(_ fd: Int32) throws -> [String: Any] {
     let length = Int(HostFrame.readUInt32(header))
     guard length > 0, length <= HostFrame.maxResponseBytes else { throw PhotoCTLError.invalidFrame }
     return try HostFrame.decode(body: try readExact(fd, length))
+}
+
+private extension DecodingError {
+    /// Which field is wrong, for a caller that wrote the request by hand.
+    var plainReason: String {
+        switch self {
+        case .keyNotFound(let key, _): return "\(key.stringValue) is missing"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            let path = context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+            return path.isEmpty ? context.debugDescription : "\(path) has the wrong type"
+        @unknown default: return localizedDescription
+        }
+    }
 }

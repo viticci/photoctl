@@ -15,8 +15,8 @@ Bundle ID: `net.macstories.photoctl.capability-host`.
 | MCP HTTP / Tailscale `/photoctl` | none of the above | Loopback `:7364` + tailnet HTTPS |
 
 PhotoKit has no read-only access level. `addOnly` cannot list the
-library. The host therefore requests `readWrite` and never calls
-`performChanges`. System Settings → Privacy & Security → Photos saying **Read and Write** is
+library. The host therefore requests `readWrite`. It calls
+`performChanges` only for `edit` and `mark`, after `photoctl edit on`. System Settings → Privacy & Security → Photos saying **Read and Write** is
 expected.
 
 The host Info.plist includes `NSPhotoLibraryUsageDescription`. It does
@@ -111,4 +111,5 @@ PhotoCTL never needs it. It does not read the Photos database; see
 
 Apple’s Photos privacy pane labels `readWrite` as Read and Write. There
 is no “Read Only” row for PhotoKit library access. PhotoCTL’s contract
-is still read-only: no `performChanges` and no library-write commands. [SECURITY.md](../SECURITY.md) states the same boundary.
+is narrower: it never changes an original. Its only writes, an edit you can undo
+and photos put in one of three albums, stay off until you turn them on. [SECURITY.md](../SECURITY.md) states the same boundary.

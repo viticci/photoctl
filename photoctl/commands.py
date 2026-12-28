@@ -62,8 +62,12 @@ NEGATIVE_VALUE_FLAGS = frozenset(
         "--offset",
         "--days",
         "--image-width",
+        "--zoom",
     }
 )
+
+
+ZOOM_HELP = "Show the part around this point at full resolution, in fractions from the top left of the picture as shown, after any crop"
 
 
 def normalize_negative_values(tokens: Sequence[str]) -> list[str]:
@@ -153,6 +157,18 @@ _limit_type = _whole_number(1, MAX_LIMIT)
 _image_width_type = _whole_number(1, DEFAULT_IMAGE_WIDTH)
 _duplicate_limit_type = _whole_number(1, MAX_DUPLICATE_GROUPS)
 _group_offset_type = _whole_number(0, 1_000_000)
+
+
+def zoom_type(value: str) -> str:
+    """`X,Y`: the middle of the part to show, in fractions from the top left."""
+
+    try:
+        x, y = (float(part) for part in value.split(","))
+    except ValueError:
+        x = y = -1
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise argparse.ArgumentTypeError("expected X,Y from 0 to 1, for example 0.5,0.3")
+    return value
 
 
 def _near_type(value: str) -> str:

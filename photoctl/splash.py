@@ -54,7 +54,7 @@ HUB: RGB = (250, 247, 245)
 MUTED: RGB = (142, 149, 158)
 RAIL: RGB = (92, 99, 110)
 
-TAGLINE = "Apple Photos, read-only, from the terminal."
+TAGLINE = "Apple Photos, from the terminal."
 FULL_SPLASH_MIN_WIDTH = 68
 COMPACT_SPLASH_MIN_WIDTH = 46
 MAX_PANEL_WIDTH = 80

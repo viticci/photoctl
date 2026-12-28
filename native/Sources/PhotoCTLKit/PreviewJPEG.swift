@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -138,7 +139,17 @@ public enum PreviewJPEG {
         return try jpeg(image)
     }
 
-    private static func jpeg(_ image: CGImage) throws -> Data {
+    /// The one Core Image context. Each keeps its own GPU memory.
+    static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
+
+    static func jpeg(_ image: CIImage) throws -> Data {
+        guard let space = CGColorSpace(name: CGColorSpace.displayP3),
+              let part = context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: space)
+        else { throw PhotoCTLError.previewUnavailable("Could not draw the photo.") }
+        return try jpeg(part)
+    }
+
+    static func jpeg(_ image: CGImage) throws -> Data {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             output,

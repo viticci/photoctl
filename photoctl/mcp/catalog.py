@@ -14,10 +14,19 @@ from ..commands import (
     MAX_OFFSET,
     SUBTYPE_CHOICES,
 )
+from ..edit import AREA_KINDS, SLIDERS, editing_on
+from ..mark import ALBUMS, MAX_MARK_PHOTOS
 from .files import FILE_INPUT_SCHEMA
+from .preview import DEFAULT_WIDTH
 from .schema import TOOL_OUTPUT_SCHEMA, array_prop, boolean_prop, integer_prop, object_schema, string_prop
 
 DATE_FORMS = "YYYY-MM-DD, YYYY-MM-DD HH:MM, or ISO-8601"
+ASSET_ID = string_prop("id from a result.", max_length=512)
+#: What a slider's name and range do not say.
+SLIDER_HINTS = {
+    "exposure": "stops", "shadows": "positive lifts", "warmth": "10 is visible", "tint": "positive is magenta",
+    "straighten": "degrees clockwise",
+}
 
 ArgvBuilder = Callable[[dict[str, Any]], list[str]]
 #: A tool that is not one CLI call. It returns the result envelope, and may
@@ -36,9 +45,14 @@ class ToolSpec:
     description: str
     input_schema: dict[str, Any]
     argv: ArgvBuilder | None = None
-    #: False for the one tool that writes files outside Photos (export).
+    #: False for export, which writes files, and for the edits that are saved.
     read_only: bool = True
+    #: True where a call can take something away: an edit, or a photo from an album.
+    #: Export never replaces a file, and a saved edit keeps the ones before it.
+    destructive: bool = False
     handler: Handler | None = None
+    #: Listed and callable only while the user has editing turned on.
+    editing: bool = False
 
     def descriptor(self, *, files: bool = False) -> dict[str, Any]:
         """The tool as `tools/list` shows it. Only an app that can send files
@@ -57,8 +71,7 @@ class ToolSpec:
             "annotations": {
                 "title": self.title,
                 "readOnlyHint": self.read_only,
-                # Export creates new files and never replaces one.
-                "destructiveHint": False,
+                "destructiveHint": self.destructive,
                 "idempotentHint": self.read_only,
                 "openWorldHint": False,
             },
@@ -323,10 +336,140 @@ def _run_argv(arguments: dict[str, Any]) -> list[str]:
     return [str(item) for item in args]
 
 
+def _edit_handler(action: str) -> Handler:
+    def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        from .edit import edit_result
+
+        return edit_result(action, arguments)
+
+    return handler
+
+
+def _mark_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    from .edit import mark_result
+
+    return mark_result(arguments)
+
+
 def _preview_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     from .preview import preview_result
 
     return preview_result(arguments)
+
+
+def _view_props() -> dict[str, Any]:
+    """How much of a picture to show, and how large."""
+
+    return {
+        "width": integer_prop(
+            f"Longest side in pixels, 64-2048. Default {DEFAULT_WIDTH}.",
+            minimum=64,
+            maximum=2048,
+        ),
+        "zoomX": {
+            "type": "number",
+            "description": "With zoomY, 0-1 from the top left of the picture as shown, after any crop: show the part around this point at full resolution.",
+            "minimum": 0,
+            "maximum": 1,
+        },
+        "zoomY": {"type": "number", "minimum": 0, "maximum": 1},
+    }
+
+
+def _range(low: float, high: float) -> dict[str, Any]:
+    return {"type": "number", "minimum": low, "maximum": high}
+
+
+def _numbers(count: int) -> dict[str, Any]:
+    return {"type": "array", "items": {"type": "number"}, "minItems": count, "maxItems": count}
+
+
+def _slider_help() -> str:
+    """The sliders in one text: each range once, and help where a name needs it."""
+
+    groups: dict[tuple[float, float], list[str]] = {}
+    for slider in SLIDERS:
+        hint = SLIDER_HINTS.get(slider.name)
+        groups.setdefault((slider.low, slider.high), []).append(f"{slider.name} ({hint})" if hint else slider.name)
+    return "; ".join(f"{low:g} to {high:g}: {', '.join(names)}" for (low, high), names in groups.items())
+
+
+def _area_schema() -> dict[str, Any]:
+    """One part of a photo. One flat object, so that an agent sees every field at once."""
+
+    points = {"type": "array", "items": _numbers(2)}
+    return object_schema(
+        {
+            "kind": string_prop(
+                "Found: object (points on it, exclude for points off it, or a box around it), eyes, lips. "
+                "Drawn: linear (two points: full effect at the first, fading to none at the second), "
+                "oval (box, angle), polygon (points), brush (points, size as a fraction of the longest side). By pixel: color (points to sample, "
+                "tolerance 1-100), brightness (from, to, 0-1). Portraits: teeth, glasses, depth (from 0 far, "
+                "to 1 near). The rest are what readyLayers use.",
+                enum=list(AREA_KINDS),
+            ),
+            "points": points,
+            "exclude": points,
+            "box": _numbers(4) | {"description": "x, y, width, height"},
+            "angle": _range(-360, 360),
+            "size": _range(0.001, 1),
+            "from": _range(0, 1),
+            "to": _range(0, 1),
+            "tolerance": _range(1, 100),
+            "feather": _range(0, 100) | {"description": "Edge softness, 0-100."},
+            "invert": boolean_prop("Everything but this."),
+            "combine": string_prop("With the areas before it. Default add.", enum=["add", "subtract", "intersect"]),
+        },
+        required=["kind"],
+    )
+
+
+def _layer_schema() -> dict[str, Any]:
+    sliders = {slider.name: _range(slider.low, slider.high) for slider in SLIDERS if slider.name != "straighten"}
+    return object_schema(
+        {
+            "name": string_prop("One of readyLayers, or a new name with areas. The same name changes that layer later.", max_length=60),
+            "areas": {"type": "array", "items": _area_schema(), "minItems": 1, "description": "Only for what readyLayers lack."},
+            "settings": object_schema(sliders) | {"description": "The sliders above, except straighten and crop."},
+            "amount": _range(0, 100) | {"description": "Strength, 0-100. 100 is full."},
+            "remove": boolean_prop(),
+        },
+        required=["name"],
+    )
+
+
+def _settings_schema(description: str) -> dict[str, Any]:
+    sliders = {slider.name: _range(slider.low, slider.high) for slider in SLIDERS}
+    places = {"cropAspect": string_prop(max_length=20), "cropTo": _numbers(4), "neutral": _numbers(2)}
+    return object_schema({**sliders, **places}) | {"description": description}
+
+
+def _edit_schema() -> dict[str, Any]:
+    return object_schema(
+        {
+            "asset_id": ASSET_ID,
+            "settings": _settings_schema(
+                f"For the whole photo. {_slider_help()}. neutral: [x, y] on something white or gray, sets warmth and tint. "
+                "Crop: cropTo, the [x, y, width, height] that must stay in, gives the smallest crop around it; cropAspect "
+                "is its shape (original, 1:1, 4:5, 5:4, 3:4, 4:3, "
+                "2:3, 3:2, 9:16, or 16:9; another only if the user asks; a tall photo can take a wide crop, and a "
+                "wide one a tall crop). Positions are fractions of the uncropped photo from its top left. "
+                "0 clears a slider, original with cropTo [0,0,1,1] the crop."
+            ),
+            "layers": array_prop(
+                "Edits of parts of the photo, drawn in order, with positions as in settings. Send only the layers and fields that change.",
+                items=_layer_schema(),
+            ),
+            "draft": string_prop("Go back to an earlier preview instead of the last.", max_length=20),
+            "fresh": boolean_prop("Start from the original, not from PhotoCTL's saved edit."),
+            "highlight": string_prop("Name of a layer or a ready layer: show in red what it covers.", max_length=60),
+            "uncropped": boolean_prop("Show the uncropped photo, to read positions."),
+            "compare": boolean_prop("Show the original and the edit in one picture, with small faces of both enlarged."),
+            **_view_props(),
+            "icloud": boolean_prop("Allow downloading the original from iCloud. Ask the user first."),
+        },
+        required=["asset_id"],
+    )
 
 
 TOOLS: list[ToolSpec] = [
@@ -546,6 +689,81 @@ TOOLS: list[ToolSpec] = [
         read_only=False,
     ),
     ToolSpec(
+        name="photoctl_edit_preview",
+        title="Preview a Photo Edit",
+        description=(
+            "Draw an edit of a photo from its original, RAW included, and see it. Nothing is saved. Call it first "
+            "with only asset_id: it starts from PhotoCTL's saved edit, and readyLayers names the parts of this photo you "
+            "can edit at once, such as sky, person, subject, or background. Every further call goes on from the last "
+            "preview, so send only what changes. Small faces are drawn larger below the photo."
+        ),
+        input_schema=_edit_schema(),
+        handler=_edit_handler("preview"),
+        editing=True,
+    ),
+    ToolSpec(
+        name="photoctl_edit_apply",
+        title="Save a Photo Edit",
+        description=(
+            "Save the draft of a preview on the photo in the library. It can be undone. "
+            "Refuses a photo edited in Photos or another app."
+        ),
+        input_schema=object_schema(
+            {
+                "asset_id": ASSET_ID,
+                "draft": string_prop("From the preview to save.", max_length=20),
+                "icloud": boolean_prop("Allow downloading the original from iCloud. Ask the user first."),
+            },
+            required=["asset_id", "draft"],
+        ),
+        handler=_edit_handler("apply"),
+        read_only=False,
+        editing=True,
+    ),
+    ToolSpec(
+        name="photoctl_edit_undo",
+        title="Undo a Photo Edit",
+        description="Go back one PhotoCTL edit. There is no redo.",
+        input_schema=object_schema(
+            {
+                "asset_id": ASSET_ID,
+                "original": boolean_prop("Go back to the original."),
+                "icloud": boolean_prop("Allow downloading the original from iCloud. Ask the user first."),
+            },
+            required=["asset_id"],
+        ),
+        handler=_edit_handler("undo"),
+        read_only=False,
+        destructive=True,
+        editing=True,
+    ),
+    ToolSpec(
+        name="photoctl_mark",
+        title="Collect Photos in an Album",
+        description=(
+            "Put photos in one of three albums the user goes through. Needs no confirmation: it deletes nothing, and undo "
+            "takes them out. To Delete: another photo is better; leaves favorites alone. Best Photos: the few worth printing. To Retouch: good, but for something "
+            "only a retouching app can remove. photoctl_search with album lists one."
+        ),
+        input_schema=object_schema(
+            {
+                "album": string_prop(enum=list(ALBUMS.values())),
+                "asset_ids": array_prop(
+                    "ids from results.",
+                    items={"type": "string", "maxLength": 512},
+                    min_items=1,
+                    max_items=MAX_MARK_PHOTOS,
+                ),
+                "undo": boolean_prop("Take them out of the album."),
+            },
+            required=["album", "asset_ids"],
+        ),
+        handler=_mark_handler,
+        read_only=False,
+        destructive=True,
+        editing=True,
+    ),
+    ToolSpec(
         name="photoctl_match",
         title="Match a File to the Library",
         description=(
@@ -607,6 +825,13 @@ TOOLS: list[ToolSpec] = [
 
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 MCP_TOOL_NAMES = tuple(tool.name for tool in TOOLS)
+
+
+def available_tools() -> list[ToolSpec]:
+    """The tools that can be called now: the edit tools only while editing is on."""
+
+    on = editing_on()
+    return [tool for tool in TOOLS if on or not tool.editing]
 
 
 def argv_for(name: str, arguments: dict[str, Any]) -> list[str]:

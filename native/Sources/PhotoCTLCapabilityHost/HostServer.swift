@@ -80,6 +80,32 @@ enum HostRuntime {
             payload["status"] = "ok"
             payload["protocolVersion"] = PhotoCTLInfo.protocolVersion
             return payload
+        case .edit:
+            try HostDeadline.check()
+            HostDeadline.set(request.deadlineEpoch)
+            defer { HostDeadline.clear() }
+            try EditingSwitch.require()
+            let edited = try HostLibrary.live().edit(
+                token: request.asset ?? "",
+                command: try request.editCommand(),
+                cancelled: HostRequestContext.clientHungUp
+            )
+            var payload = dictionary(edited)
+            payload["status"] = "ok"
+            payload["protocolVersion"] = PhotoCTLInfo.protocolVersion
+            return payload
+        case .mark:
+            try HostDeadline.check()
+            HostDeadline.set(request.deadlineEpoch)
+            defer { HostDeadline.clear() }
+            try EditingSwitch.require()
+            let marked = try HostLibrary.live().mark(
+                try MarkAlbum.parse(request.mark ?? ""), tokens: request.assets ?? [], undo: request.undo ?? false
+            )
+            var payload = dictionary(marked)
+            payload["status"] = "ok"
+            payload["protocolVersion"] = PhotoCTLInfo.protocolVersion
+            return payload
         case .run:
             let argv = request.argv ?? []
             try HostCommands.validateArgv(argv)

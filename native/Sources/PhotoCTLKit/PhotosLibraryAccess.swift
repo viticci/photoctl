@@ -3,7 +3,8 @@ import PhotoCTLCore
 import PhotoCTLObjC
 
 /// Live PhotoKit authorization. Library reads use `PHAccessLevel.readWrite`
-/// because PhotoKit has no read-only level. PhotoCTL never writes.
+/// because PhotoKit has no read-only level. Only
+/// `edit` and `mark` write, and only when the user turned editing on.
 public enum PhotosLibraryAccess {
     public static func snapshot() -> AuthorizationSnapshot {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)

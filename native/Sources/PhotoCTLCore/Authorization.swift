@@ -31,7 +31,7 @@ public enum PhotosAuthorization: String, Sendable, Codable, Equatable {
 }
 
 /// PhotoKit only exposes addOnly (1) and readWrite (2). Reading the library
-/// requires readWrite; PhotoCTL never calls write APIs.
+/// requires readWrite; only `edit` and `mark` write, and only when the user turned editing on.
 public enum PhotosAccessLevel: String, Sendable, Codable, Equatable {
     case addOnly
     case readWrite

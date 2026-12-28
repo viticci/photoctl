@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..broker import RequestCancelled
-from .catalog import FILE_ARGUMENT, TOOLS, TOOLS_BY_NAME, ToolSpec
+from .catalog import FILE_ARGUMENT, ToolSpec, available_tools
 from .discovery import PROMPTS, RESOURCE_NOT_FOUND, RESOURCE_TEMPLATES, RESOURCES, get_prompt, read_resource
 from .executor import Executor
 from .files import FILES_EXTENSION, FileInputError, decode_inline, parse_file_input
@@ -179,7 +179,7 @@ class Dispatcher:
         if method == "ping":
             return {}  # 2026-07-28 has no ping, but some clients still send it.
         if method == "tools/list":
-            return {"tools": [spec.descriptor(files=context.files is not None) for spec in TOOLS]}
+            return {"tools": [spec.descriptor(files=context.files is not None) for spec in available_tools()]}
         if method == "tools/call":
             return self._tools_call(params, request.get("id"), context)
         if context.is_modern and method in TASK_METHODS:
@@ -221,9 +221,10 @@ class Dispatcher:
         name = params.get("name")
         if not isinstance(name, str) or not name:
             raise JsonRpcError(INVALID_PARAMS, "tools/call requires name")
-        spec = TOOLS_BY_NAME.get(name)
+        tools = {tool.name: tool for tool in available_tools()}
+        spec = tools.get(name)
         if spec is None:
-            raise JsonRpcError(INVALID_PARAMS, f"Unknown tool: {name}", data={"availableTools": list(TOOLS_BY_NAME)})
+            raise JsonRpcError(INVALID_PARAMS, f"Unknown tool: {name}", data={"availableTools": list(tools)})
         arguments = validate_arguments(spec.input_schema, params.get("arguments"))
         cancel = threading.Event()
         if not self.transport.remote:

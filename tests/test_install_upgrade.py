@@ -282,6 +282,16 @@ def uninstall(repo_root: Path, tmp_path: Path, *arguments: str, **environment: s
                           capture_output=True, text=True, env=env, timeout=30)
 
 
+def test_uninstall_turns_editing_off(repo_root, tmp_path):
+    """A reinstall found the switch still there, and started with editing on."""
+    switch = tmp_path / "prefix/Library/Application Support/PhotoCTL/editing-enabled"
+    switch.parent.mkdir(parents=True)
+    switch.touch()
+    result = uninstall(repo_root, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert not switch.exists()
+
+
 def test_an_isolated_uninstall_leaves_the_real_config_directory_alone(repo_root, tmp_path):
     """The config directory follows $HOME, not PREFIX.
 

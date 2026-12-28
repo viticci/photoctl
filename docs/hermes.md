@@ -56,7 +56,8 @@ the `photoctl` entry:
         - photoctl_stats
 ```
 
-`photoctl_export` writes new files but never changes Photos. `photoctl_preview`
+`photoctl_export` writes new files but never changes Photos. The four
+[editing tools](mcp.md#editing) appear only after `photoctl edit on`. `photoctl_preview`
 returns an image in the tool response. See [MCP](mcp.md) for arguments,
 paging, and results.
 

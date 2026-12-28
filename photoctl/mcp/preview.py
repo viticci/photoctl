@@ -45,6 +45,15 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def zoom_of(arguments: dict[str, Any]) -> str | None:
+    """The two zoom numbers as the CLI spells them. One alone centers the other."""
+
+    x, y = arguments.get("zoomX"), arguments.get("zoomY")
+    if x is None and y is None:
+        return None
+    return f"{0.5 if x is None else float(x)},{0.5 if y is None else float(y)}"
+
+
 def preview_result(arguments: dict[str, Any]) -> dict[str, Any]:
     token = str(arguments["asset_id"])
     width = int(arguments.get("width") or DEFAULT_WIDTH)
@@ -88,7 +97,7 @@ def preview_result(arguments: dict[str, Any]) -> dict[str, Any]:
         "source": source,
         "note": "A derived JPEG preview, not the original file. Use photoctl_export for originals.",
     }
-    envelope = _envelope(0, result, "", started)
+    envelope = result_envelope("photoctl_preview", 0, result, "", started)
     envelope["_content"] = [
         {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": MIME_TYPE}
     ]
@@ -98,12 +107,12 @@ def preview_result(arguments: dict[str, Any]) -> dict[str, Any]:
 def _failure(error: HostedBrokerError, started: float, result: dict[str, Any]) -> dict[str, Any]:
     stderr = json.dumps({"status": "error", "code": error.code, "message": error.message}, sort_keys=True)
     result = {**result, "code": error.code, "message": error.message}
-    return _envelope(exit_code_for(error.code), result, stderr, started)
+    return result_envelope("photoctl_preview", exit_code_for(error.code), result, stderr, started)
 
 
-def _envelope(exit_code: int, result: dict[str, Any], stderr: str, started: float) -> dict[str, Any]:
+def result_envelope(tool: str, exit_code: int, result: dict[str, Any], stderr: str, started: float) -> dict[str, Any]:
     return {
-        "tool": "photoctl_preview",
+        "tool": tool,
         "exitCode": exit_code,
         "succeeded": exit_code == 0,
         "result": result,

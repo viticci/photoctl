@@ -18,8 +18,10 @@ from .commands import (
     DEFAULT_IMAGE_WIDTH,
     JSONArgumentParser,
     PhotoCTLCommandError,
+    ZOOM_HELP,
     add_hosted_subparsers,
     normalize_negative_values,
+    zoom_type,
 )
 from .doctor import run_capabilities, run_doctor
 from .exit_codes import exit_code_for
@@ -42,7 +44,7 @@ Agents: add --json to every command. When one fails, run
 def build_parser() -> argparse.ArgumentParser:
     parser = JSONArgumentParser(
         prog="photoctl",
-        description="Read Apple Photos from the terminal. PhotoCTL never changes the library.",
+        description="Read Apple Photos from the terminal. It never changes an original.",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
@@ -106,6 +108,76 @@ def build_parser() -> argparse.ArgumentParser:
         help="How long to wait for each file (10-3600, default 600)",
     )
     _output_flags(export)
+
+    mark = local(
+        "mark",
+        "Collect photos in an album: to delete, the best, or to retouch",
+        epilog=(
+            "Off until you run `photoctl edit on`. The photos go into the album To Delete, Best Photos,\n"
+            "or To Retouch, and no other. Nothing is deleted. `delete` leaves favorites alone.\n\n"
+            "examples:\n"
+            "  photoctl mark best 42 43\n"
+            "  photoctl mark delete 44\n"
+            "  photoctl mark delete 44 --undo        take it out again"
+        ),
+    )
+    from .mark import ALBUMS
+
+    mark.add_argument("album", choices=ALBUMS, help="; ".join(f"{name}: the album {title}" for name, title in ALBUMS.items()))
+    mark.add_argument("ids", nargs="+", metavar="ID", help=ASSET_ID_HELP)
+    mark.add_argument("--undo", action="store_true", help="Take the photos out of the album")
+    _output_flags(mark)
+
+    from .edit import ACTIONS, SLIDERS
+
+    edit = local(
+        "edit",
+        "Edit one photo in place, keeping its original",
+        epilog=(
+            "Off until you run `photoctl edit on`. Settings land on top of PhotoCTL's last edit of\n"
+            "the photo; 0 clears one. A photo edited in Photos or another app is never overwritten.\n\n"
+            "examples:\n"
+            "  photoctl edit on\n"
+            "  photoctl edit preview 42 --exposure 0.3 --shadows 20 --out ~/Desktop/42.jpeg\n"
+            "  photoctl edit apply 42 --exposure 0.3 --shadows 20\n"
+            "  photoctl edit undo 42                 back one edit\n"
+            "  photoctl edit revert 42               back to the original"
+        ),
+    )
+    edit.add_argument(
+        "action",
+        choices=ACTIONS,
+        help="on, off, or status; with an id: status, preview, apply, undo, or revert",
+    )
+    edit.add_argument("id", nargs="?", help=ASSET_ID_HELP)
+    for slider in SLIDERS:
+        edit.add_argument(
+            slider.flag,
+            dest=f"slider_{slider.name}",
+            type=float,
+            metavar="N",
+            help=f"{slider.help} ({slider.low:g} to {slider.high:g})",
+        )
+    edit.add_argument("--crop", metavar="SHAPE", help="Shape to crop to, WIDTH:HEIGHT such as 1:1, 4:5, or 16:9; original keeps the photo's own")
+    edit.add_argument("--crop-to", dest="crop_to", metavar="X,Y,W,H", help="What the crop has to hold: a box in fractions of the uncropped photo from its top left; works out the size and place")
+    edit.add_argument("--crop-scale", dest="crop_scale", type=float, metavar="N", help="Size of the crop, 0.05-1 of the largest that fits (default 1)")
+    edit.add_argument("--crop-center", dest="crop_center", type=zoom_type, metavar="X,Y", help="Middle of the crop, 0-1 from the top left (default 0.5,0.5)")
+    edit.add_argument("--neutral", metavar="X,Y", help="A point on something white or gray, 0-1 from the top left of the uncropped photo; works out warmth and tint")
+    edit.add_argument(
+        "--layers",
+        metavar="JSON",
+        help="Edits of parts of the photo, as a JSON list or @FILE; docs/commands.md shows the fields",
+    )
+    edit.add_argument("--draft", metavar="ID", help="Go on from what this preview drew")
+    edit.add_argument("--fresh", action="store_true", help="Start from the original, not from PhotoCTL's last edit")
+    edit.add_argument("--out", dest="out", metavar="FILE", help="With preview: where to write the JPEG; an existing file is replaced")
+    edit.add_argument("--image-width", dest="image_width", type=int, metavar="PIXELS", help="With preview: longest side (64-2048, default 1024)")
+    edit.add_argument("--zoom", type=zoom_type, metavar="X,Y", help=f"With preview: {ZOOM_HELP[0].lower()}{ZOOM_HELP[1:]}")
+    edit.add_argument("--highlight", metavar="LAYER", help="With preview: show in red what a layer covers")
+    edit.add_argument("--uncropped", action="store_true", help="With preview: leave out straighten and crop")
+    edit.add_argument("--compare", action="store_true", help="With preview: show the original and the edit in one picture")
+    edit.add_argument("--icloud", action="store_true", help="Allow downloading the original from iCloud")
+    _output_flags(edit)
 
     match = local(
         "match",
@@ -374,6 +446,106 @@ def _export(args: argparse.Namespace, *, json_mode: bool) -> int:
     return exit_code_for(str(first.get("code") or "export_failed"))
 
 
+def _edit(args: argparse.Namespace, *, json_mode: bool) -> int:
+    from .broker import HostedBrokerError
+    from .edit import SLIDERS, editing_on, human_lines, parse_aspect, parse_layers, request_edit, set_editing
+
+    def wrong(message: str) -> int:
+        emit_error(code="invalid_argument", message=message)
+        return 2
+
+    action = args.action
+    settings = {
+        slider.name: value for slider in SLIDERS if (value := getattr(args, f"slider_{slider.name}")) is not None
+    }
+    if args.crop is not None:
+        try:
+            settings["cropAspect"] = parse_aspect(args.crop)
+        except ValueError as error:
+            return wrong(f"Invalid crop: {error}.")
+    if args.crop_scale is not None:
+        settings["cropScale"] = args.crop_scale
+    if args.crop_center is not None:
+        settings["cropX"], settings["cropY"] = (float(part) for part in args.crop_center.split(","))
+    places = {}
+    for name, text, count in (("crop-to", args.crop_to, 4), ("neutral", args.neutral, 2)):
+        if text is not None:
+            try:
+                places[name] = [float(part) for part in text.split(",")]
+            except ValueError:
+                places[name] = []
+            if len(places[name]) != count or not all(0 <= value <= 1 for value in places[name]):
+                return wrong(f"Invalid {name}: expected {count} numbers from 0 to 1, separated by commas.")
+    layers = None
+    if args.layers is not None:
+        try:
+            layers = parse_layers(args.layers)
+        except (OSError, ValueError) as error:
+            return wrong(f"Invalid layers: {error}.")
+    if action not in {"preview", "apply"} and (settings or places or layers or args.draft or args.fresh):
+        return wrong(f"`edit {action}` takes no settings.")
+    if args.draft and args.fresh:
+        return wrong("--draft and --fresh exclude each other.")
+    view = args.out or args.image_width is not None or args.zoom or args.highlight or args.uncropped or args.compare
+    if action != "preview" and view:
+        return wrong("--out, --image-width, --zoom, --highlight, --uncropped, and --compare go with `edit preview`.")
+    if args.compare and (args.zoom or args.highlight):
+        return wrong("--compare shows the whole photo, so it goes without --zoom and --highlight.")
+
+    if action in {"on", "off"} or (action == "status" and args.id is None):
+        if args.id is not None:
+            return wrong(f"`edit {action}` takes no id.")
+        if action != "status":
+            try:
+                set_editing(action == "on")
+            except OSError as error:
+                emit_error(code="edit_failed", message=str(error))
+                return 1
+        if json_mode:
+            emit_json({"editing": editing_on()})
+        else:
+            print(f"Editing is {'on' if editing_on() else 'off'}")
+        return 0
+    if args.id is None:
+        return wrong(f"`edit {action}` needs an asset id.")
+    if action == "preview" and not args.out:
+        return wrong("`edit preview` needs --out FILE.")
+    try:
+        payload, image = request_edit(
+            args.id,
+            action,
+            settings=settings,
+            layers=layers,
+            draft=args.draft,
+            fresh=args.fresh,
+            width=args.image_width,
+            zoom=args.zoom,
+            highlight=args.highlight,
+            uncropped=args.uncropped,
+            compare=args.compare,
+            crop_to=places.get("crop-to"),
+            neutral=places.get("neutral"),
+            icloud=args.icloud,
+        )
+    except HostedBrokerError as error:
+        emit_error(code=error.code, message=error.message)
+        return exit_code_for(error.code)
+    if action == "preview":
+        dest = _path(args.out)
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            _replace_file(dest, image)
+        except OSError as error:
+            emit_error(code="preview_unavailable", message=str(error))
+            return 1
+        payload = {**payload, "path": str(dest.resolve()), "bytes": len(image), "contentType": "image/jpeg"}
+    if json_mode:
+        emit_json(payload)
+    else:
+        print("\n".join([*human_lines(payload), *([payload["path"]] if "path" in payload else [])]))
+    return 0
+
+
 def _path(value: object) -> Path:
     """`~` and `~user` expanded. A file can also be called `~image.jpg`."""
 
@@ -382,6 +554,25 @@ def _path(value: object) -> Path:
         return path.expanduser()
     except RuntimeError:
         return path
+
+
+def _mark(args: argparse.Namespace, *, json_mode: bool) -> int:
+    from .broker import HostedBrokerError
+    from .mark import MAX_MARK_PHOTOS, human_lines, request_mark
+
+    if len(args.ids) > MAX_MARK_PHOTOS:
+        emit_error(code="invalid_argument", message=f"Give at most {MAX_MARK_PHOTOS} ids.")
+        return 2
+    try:
+        payload = request_mark(args.album, args.ids, undo=args.undo)
+    except HostedBrokerError as error:
+        emit_error(code=error.code, message=error.message)
+        return exit_code_for(error.code)
+    if json_mode:
+        emit_json(payload)
+    else:
+        print("\n".join(human_lines(payload)))
+    return 0
 
 
 def _match(args: argparse.Namespace, *, json_mode: bool) -> int:
@@ -524,7 +715,7 @@ def _main(argv: Sequence[str] | None) -> int:
     if command_token in WRITE_VERBS:
         emit_error(
             code="read_only",
-            message="PhotoCTL is read-only and does not change the Photos library.",
+            message="PhotoCTL does not add, delete, or organize photos in the library.",
         )
         return 1
 
@@ -590,6 +781,10 @@ def _main(argv: Sequence[str] | None) -> int:
         return _preview(args, json_mode=json_mode)
     if command == "export":
         return _export(args, json_mode=json_mode)
+    if command == "edit":
+        return _edit(args, json_mode=json_mode)
+    if command == "mark":
+        return _mark(args, json_mode=json_mode)
     if command == "match":
         return _match(args, json_mode=json_mode)
     if command == "mcp":

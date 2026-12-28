@@ -39,8 +39,12 @@ def object_schema(properties: dict[str, Any], *, required: list[str] | None = No
     return schema
 
 
-def string_prop(description: str, *, max_length: int | None = None, enum: list[str] | None = None) -> dict[str, Any]:
-    prop: dict[str, Any] = {"type": "string", "description": description}
+def _prop(kind: str, description: str) -> dict[str, Any]:
+    return {"type": kind, "description": description} if description else {"type": kind}
+
+
+def string_prop(description: str = "", *, max_length: int | None = None, enum: list[str] | None = None) -> dict[str, Any]:
+    prop = _prop("string", description)
     if max_length is not None:
         prop["maxLength"] = max_length
     if enum is not None:
@@ -59,18 +63,18 @@ def integer_prop(
     return prop
 
 
-def boolean_prop(description: str) -> dict[str, Any]:
-    return {"type": "boolean", "description": description}
+def boolean_prop(description: str = "") -> dict[str, Any]:
+    return _prop("boolean", description)
 
 
 def array_prop(
-    description: str,
+    description: str = "",
     *,
     items: dict[str, Any] | None = None,
     min_items: int | None = None,
     max_items: int | None = None,
 ) -> dict[str, Any]:
-    prop: dict[str, Any] = {"type": "array", "description": description, "items": items or {"type": "string"}}
+    prop = _prop("array", description) | {"items": items or {"type": "string"}}
     if min_items is not None:
         prop["minItems"] = min_items
     if max_items is not None:
@@ -83,17 +87,22 @@ def validate_arguments(schema: dict[str, Any], arguments: Any) -> dict[str, Any]
         arguments = {}
     if not isinstance(arguments, dict):
         raise JsonRpcError(INVALID_PARAMS, "Tool arguments must be an object")
+    return _validate_object("", schema, arguments)
+
+
+def _validate_object(path: str, schema: dict[str, Any], value: dict[str, Any]) -> dict[str, Any]:
     properties = schema.get("properties") or {}
+    prefix = f"{path}." if path else ""
     for name in schema.get("required") or []:
-        if name not in arguments:
-            raise JsonRpcError(INVALID_PARAMS, f"Missing required argument: {name}")
-    unknown = [key for key in arguments if key not in properties]
+        if name not in value:
+            raise JsonRpcError(INVALID_PARAMS, f"Missing required argument: {prefix}{name}")
+    unknown = [key for key in value if key not in properties]
     if unknown:
         raise JsonRpcError(
             INVALID_PARAMS,
-            f"Unknown argument: {unknown[0]}. Allowed: {', '.join(properties) or 'none'}",
+            f"Unknown argument: {prefix}{unknown[0]}. Allowed: {', '.join(properties) or 'none'}",
         )
-    return {name: _validate_value(name, properties[name], value) for name, value in arguments.items()}
+    return {name: _validate_value(f"{prefix}{name}", properties[name], item) for name, item in value.items()}
 
 
 def _validate_value(name: str, spec: dict[str, Any], value: Any) -> Any:
@@ -135,6 +144,10 @@ def _validate_value(name: str, spec: dict[str, Any], value: Any) -> Any:
         if coerced is None:
             raise JsonRpcError(INVALID_PARAMS, f"Argument {name} must be true or false")
         return coerced
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise JsonRpcError(INVALID_PARAMS, f"Argument {name} must be an object")
+        return _validate_object(name, spec, value)
     if expected == "array":
         if not isinstance(value, list):
             raise JsonRpcError(INVALID_PARAMS, f"Argument {name} must be an array")

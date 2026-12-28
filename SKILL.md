@@ -7,7 +7,8 @@ description: Use when an agent needs to read Apple Photos through PhotoCTL (its 
 
 PhotoCTL reads Apple Photos through a signed background app, **PhotoCTL
 Capability Host**. Only that app holds Photos permission. The client never
-opens `Photos.sqlite`, and the host never calls PhotoKit write APIs.
+opens `Photos.sqlite`, and nothing in the library changes unless the user
+turned on editing.
 
 ## Choose an interface
 
@@ -53,8 +54,18 @@ installation is already part of the authorized task.
 - Do not remove `id-index.json` to reset the app. Rebuilding it changes
   numeric IDs. A damaged index blocks hosted reads; follow the reported
   repair and relist after any rebuild. Reinstalling does not repair it.
-- Never modify the Photos library or open `Photos.sqlite` directly.
-  Library-write commands fail with `read_only`.
+- Never open `Photos.sqlite` directly. Commands that add, delete, or organize
+  photos fail with `read_only`.
+- `edit` changes how one photo looks and keeps its original. It is off until the
+  user runs `photoctl edit on`; never turn it on yourself. Look at a preview
+  (`photoctl_edit_preview`) before you save its draft (`photoctl_edit_apply`).
+  `photoctl_edit_undo` goes back one edit, or to the original.
+  Settings build on PhotoCTL's last edit, so pass only what changes. `layers`
+  edit parts of a photo: a first preview without settings lists the ready ones,
+  which need only a name. Each preview goes on from the last; pass its `draft` to save it.
+- `mark delete`, `mark best`, and `mark retouch` put photos in the albums To Delete,
+  Best Photos, and To Retouch for the user, and need the same switch
+  (`photoctl_mark`). Nothing deletes a photo.
 - Export only when the user requests files or authorizes export testing.
   `export` writes new files and refuses to replace existing ones. The CLI's
   `preview` saves a derived JPEG and can replace its output file; prefer
@@ -99,7 +110,8 @@ CLI previews accept `--image-width` 1–2048, default 2048. Videos return a
 still frame. `photoctl_export` requires an absolute `destination` on the
 server's Mac, including when called remotely, inside a folder the user
 allowed with `photoctl mcp export-folders add` (default
-`~/Pictures/PhotoCTL`). It is the only MCP tool with `readOnlyHint: false`.
+`~/Pictures/PhotoCTL`). The edit and mark tools that
+change the library also have `readOnlyHint: false`.
 
 `photoctl_run` allows `albums`, `folders`, `show`, `recent`, `search`,
 `info`, `resources`, `favorites`, `stats`, `lookup`, `duplicates`,
@@ -260,7 +272,10 @@ never request Automation permission.
 | `code: "authorization_denied"` | Host Photos grant denied | System Settings → Privacy & Security → Photos → PhotoCTL Capability Host |
 | `code: "authorization_not_determined"` | Grant never requested, or the prompt went unanswered for 90 seconds | `photoctl onboard` (user), then doctor. Retrying without answering the prompt just spends another 90 seconds |
 | `code: "library_unavailable"` | Photos could not open the library, for example because its drive is not connected. It does not mean the library is empty | Ask the user to connect the drive and open Photos to check that the library loads, then retry |
-| `code: "read_only"` | Write verb | Stop; PhotoCTL cannot change the library |
+| `code: "read_only"` | A verb that adds, deletes, or organizes photos | Stop; PhotoCTL cannot do that |
+| `code: "editing_off"` | The user has not turned editing on | Ask the user to run `photoctl edit on` |
+| `code: "edited_elsewhere"` | The photo has an edit from Photos or another app | Stop; the user can revert it in Photos if they no longer want it |
+| `code: "edit_failed"` | The edit was not saved; the message says why | Check `photoctl edit status ID`, then retry once |
 | `code: "not_found"` | Unknown or half-corrupted id | Relist with `recent`, `search`, or `albums` |
 | `code: "ambiguous_album"` | An album or folder title matched more than one | Re-run with an id from `candidates`: `--album-id` for an album, `folders --id` for a folder |
 | `code: "unknown_command"` | Not a PhotoCTL verb | Check `photoctl help`; writes are never verbs. Exit code is 2 |

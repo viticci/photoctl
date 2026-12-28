@@ -3,7 +3,8 @@ import Photos
 import PhotoCTLCore
 import PhotoCTLObjC
 
-/// Live PHPhotoLibrary backend. Read-only: never mutates the library.
+/// Live PHPhotoLibrary backend. It only reads: what changes the library is in
+/// `LivePhotoLibrary+Edit.swift` and `LivePhotoLibrary+Mark.swift`.
 public final class LivePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
     let index: IDIndex
     let photoLibrary: PHPhotoLibrary

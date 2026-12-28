@@ -349,7 +349,7 @@ def test_run_refuses_a_protocol_mismatch(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().err)["code"] == "protocol_mismatch"
 
 
-@pytest.mark.parametrize("verb", ["delete", "favorite", "import", "edit", "create-album"])
+@pytest.mark.parametrize("verb", ["delete", "favorite", "import", "create-album"])
 def test_run_refuses_a_write_verb_before_opening_the_socket(verb, host, capsys):
     """Exit 1, not 2: `read_only` is the product promise, not a malformed argument."""
 

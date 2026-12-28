@@ -19,7 +19,9 @@ LOCAL_COMMANDS = frozenset(
         "onboard",
         "permissions",
         "preview",
+        "edit",
         "export",
+        "mark",
         "match",
         "mcp",
         "completion",
@@ -49,7 +51,6 @@ WRITE_VERBS = frozenset(
         "add-to-album",
         "create-album",
         "delete",
-        "edit",
         "favorite",
         "import",
         "remove",
@@ -60,7 +61,7 @@ WRITE_VERBS = frozenset(
 )
 
 #: What `photoctl_run` accepts. Everything else is refused: writes, setup
-#: commands, and `export`, `match`, and `preview`, which have their own typed
+#: commands, and `edit`, `export`, `mark`, `match`, and `preview`, which have their own typed
 #: tools.
 MCP_RUN_ALLOWLIST = frozenset(
     {
@@ -89,6 +90,13 @@ _REQUEST_SCHEMAS = {
     "run": frozenset({"protocolVersion", "operation", "argv", "deadlineEpoch"}),
     "export": frozenset(
         {"protocolVersion", "operation", "asset", "resource", "allowNetwork", "deadlineEpoch"}
+    ),
+    "mark": frozenset({"protocolVersion", "operation", "mark", "assets", "undo", "deadlineEpoch"}),
+    "edit": frozenset(
+        {
+            "protocolVersion", "operation", "asset", "action", "settings", "layers", "draft", "fresh", "zoom",
+            "highlight", "uncropped", "compare", "cropTo", "neutral", "width", "allowNetwork", "deadlineEpoch",
+        }
     ),
 }
 

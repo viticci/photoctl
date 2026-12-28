@@ -1,7 +1,7 @@
 import Foundation
 import PhotoCTLCore
 
-/// Read-only Photos surface used by the Capability Host.
+/// Photos surface used by the Capability Host. Everything reads, except `edit` and `mark`.
 /// Tests supply a fake; the signed host uses `LivePhotoLibrary`.
 public protocol PhotoLibraryServing: AnyObject, Sendable {
     func albums(_ query: AlbumListQuery) throws -> AlbumListPayload
@@ -28,4 +28,8 @@ public protocol PhotoLibraryServing: AnyObject, Sendable {
         descriptor: Int32,
         cancelled: @escaping () -> Bool
     ) throws -> ExportedResource
+    /// Preview, save, or undo an edit of one photo. The original never changes.
+    func edit(token: String, command: EditCommand, cancelled: @escaping () -> Bool) throws -> EditPayload
+    /// Put photos in one of the marking albums, or take them out. Deletes nothing.
+    func mark(_ mark: MarkAlbum, tokens: [String], undo: Bool) throws -> MarkPayload
 }
