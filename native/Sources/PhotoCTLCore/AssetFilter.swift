@@ -28,6 +28,7 @@ public enum AssetFilter {
             let names = Set(snapshot.row.mediaSubtypes.map { $0.lowercased() })
             if names.isDisjoint(with: subtype.assetSubtypeNames.map { $0.lowercased() }) { return false }
         }
+        if query.unedited, snapshot.row.hasAdjustments { return false }
         if let start = query.createdAfter {
             guard let created = snapshot.creationDate, created >= start else { return false }
         }
@@ -50,6 +51,7 @@ public enum AssetFilter {
         var predicateOnly = query
         predicateOnly.availability = nil
         predicateOnly.subtype = nil
+        predicateOnly.unedited = false
         return matches(snapshot, query: predicateOnly)
     }
 

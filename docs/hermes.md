@@ -24,7 +24,7 @@ mcp_servers:
 ```
 
 Start a new Hermes session. Ask it to call `photoctl_doctor`, then
-`photoctl_recent` with `limit: 1`. A successful doctor result reports
+`photoctl_search` with `limit: 1`. A successful doctor result reports
 `access.effective.ready: true` and route `capabilityHost`.
 
 PhotoCTL's `mcp install` and `mcp status` do not manage Hermes. Check its
@@ -39,21 +39,13 @@ the `photoctl` entry:
     tools:
       include:
         - photoctl_doctor
-        - photoctl_capabilities
         - photoctl_albums
-        - photoctl_folders
-        - photoctl_show
-        - photoctl_info
         - photoctl_lookup
         - photoctl_preview
-        - photoctl_recent
         - photoctl_search
-        - photoctl_favorites
         - photoctl_selection
         - photoctl_duplicates
-        - photoctl_resources
         - photoctl_match
-        - photoctl_stats
 ```
 
 `photoctl_export` writes new files but never changes Photos. `photoctl_preview`

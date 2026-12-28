@@ -418,6 +418,14 @@ def test_request_preview_asks_the_host_for_an_image(monkeypatch):
     assert "--icloud" in argv
 
 
+def test_request_preview_can_zoom(monkeypatch):
+    with FakeCapabilityHost(lambda _request: ok_run("{}", preview=JPEG)) as host:
+        host.install(monkeypatch)
+        request_preview("12", zoom="0.5,0.3", timeout=5)
+    argv = host.requests[-1]["argv"]
+    assert argv[argv.index("--zoom") + 1] == "0.5,0.3"
+
+
 def test_request_preview_says_so_when_photos_returns_nothing(monkeypatch):
     with FakeCapabilityHost(lambda _r: ok_run("{}")) as fake:
         fake.install(monkeypatch)

@@ -20,6 +20,7 @@ from ..broker import RequestCancelled, cancelled_by
 from ..commands import MAX_CATALOG_ROWS, MAX_OFFSET
 from .catalog import ToolSpec, argv_for
 from .jsonrpc import INVALID_PARAMS, JsonRpcError
+from .lean import lean
 from .results import envelope
 
 
@@ -108,7 +109,7 @@ class Executor:
             argv = argv_for(spec.name, arguments)
         except ValueError as exc:
             raise JsonRpcError(INVALID_PARAMS, str(exc)) from exc
-        return self.run(argv, tool=spec.name, cancel=cancel)
+        return self.run(argv, tool=spec.name, arguments=arguments, cancel=cancel)
 
     def _work(self, cancel: threading.Event | None, function: Callable[..., Any], *arguments: Any) -> Any:
         """Run `function` on the one worker and wait for it.
@@ -131,8 +132,16 @@ class Executor:
         return future.result()
 
     def run(
-        self, argv: list[str], *, tool: str = "photoctl_run", cancel: threading.Event | None = None
+        self,
+        argv: list[str],
+        *,
+        tool: str = "photoctl_run",
+        arguments: dict[str, Any] | None = None,
+        cancel: threading.Event | None = None,
     ) -> dict[str, Any]:
+        def sent(value: Any) -> Any:
+            return lean(value, tool, arguments or {})
+
         argv = _force_json(argv)
         started = time.perf_counter()
         exit_code, stdout, stderr = self._work(cancel, self._invoke, argv, cancel)
@@ -144,6 +153,7 @@ class Executor:
             duration_seconds=time.perf_counter() - started,
             offset=_row_offset(argv),
             max_offset=OFFSET_LIMITS.get(_verb(argv) or "", MAX_OFFSET),
+            sent=sent,
         )
         asked: int | None = None
         while payload["truncated"] and _is_cursor_page(payload["result"]) and payload["result"].get("returned"):
@@ -167,7 +177,10 @@ class Executor:
                 stderr=stderr,
                 duration_seconds=time.perf_counter() - started,
                 offset=None,
+                sent=sent,
             )
+            if _is_cursor_page(payload["result"]) and payload["result"].get("nextCursor") and not payload["truncated"]:
+                payload["result"]["note"] = f"One result holds {asked} of these rows. nextCursor has the rest."
         return payload
 
     def _invoke(self, argv: list[str], cancel: threading.Event | None = None) -> tuple[int, str, str]:

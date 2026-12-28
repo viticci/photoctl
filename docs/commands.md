@@ -77,7 +77,8 @@ reads each image itself, at most 100 per call, so use these two filters
 with `--cursor`. An image that could not be read counts in
 `coverage.unreadable`, never as a miss. Without a cursor, a notice on
 stderr gives that count instead; see [Scan limits](#scan-limits).
-`--icloud` lets Vision download originals that are not on this Mac.
+`--icloud` lets Vision download originals that are not on this Mac. For AI
+apps, `photoctl mcp icloud-default on` does.
 
 Put text that starts with a dash after `--`: `photoctl search -- --hidden`.
 
@@ -90,8 +91,9 @@ Favorited assets. Takes the shared filters except dates and
 
 | Flag | Meaning |
 | --- | --- |
-| `--type photo\|video\|audio\|all` | Media type |
+| `--type photo\|video\|audio\|all` | Media type. `photo` is every still image, screenshots included, and `image` means the same |
 | `--subtype KIND` | `screenshot`, `live`, `hdr`, `panorama`, `depth`, `slo-mo`, `timelapse`, `cinematic`, `raw`, or `spatial` |
+| `--unedited` | Only assets nobody has edited, in Photos or another app |
 | `--favorite`, `--no-favorite` | Only favorites, or only the rest (`recent` and `search`) |
 | `--hidden` | Only hidden assets. They are left out otherwise. |
 | `--local` | Only assets that can be shown without a download. For an edited one, that is the edited version |
@@ -151,7 +153,7 @@ with an `--offset` above 0 is refused.
 ### Scan limits
 
 Date, media type, favorite, and hidden narrow the fetch itself. Search
-text, `--subtype`, `--local`, `--in-cloud`, `--near`, and `--keyword` test
+text, `--subtype`, `--unedited`, `--local`, `--in-cloud`, `--near`, and `--keyword` test
 each asset, so one call stops after **2,000** candidates. A text search
 reads every candidate's file names from Photos, which takes a few seconds
 per call.
@@ -285,17 +287,25 @@ Counts: `photos`, `videos`, `audio`, `favorites`, `hidden`, `screenshots`,
 ### `preview`
 
 Saves a JPEG preview of one asset. A video gives the still frame Photos
-shows for it.
+shows for it. Up to 24 ids make one picture instead, four to a row in the
+order given, with the id under each. A photo that is missing or drawn from a
+small copy is named on stderr, and in `notes` with `--json`.
 
 ```bash
 photoctl preview 42 --out ~/Desktop/42.jpeg
 photoctl preview 42 --out ~/Desktop/42.jpeg --image-width 1024 --icloud
+photoctl preview 42 --out ~/Desktop/face.jpeg --image-width 1024 --zoom 0.5,0.3
+photoctl preview 42 43 44 45 --out ~/Desktop/sheet.jpeg --image-width 1120
 ```
 
 `--out` is a file path. An existing file there is replaced in one step:
 the JPEG is written beside it first, so a failed write leaves the old file
 whole, and a symlink at `--out` is replaced rather than followed.
-`--image-width` sets the longest side, 1–2048 pixels, default 2048. When
+`--image-width` sets the longest side, 1–2048 pixels, default 2048.
+`--zoom X,Y` shows the part around that point at full resolution instead of
+the whole photo, in fractions from the top left of the picture as shown, after any crop; `--image-width` then says how
+much of it you see. Videos have no zoom, nor do several ids in one picture,
+where `--image-width` is the width of the whole picture. When
 Photos returns no image, the command fails
 with `preview_unavailable`, says why, and leaves `--out` alone. Only you can
 read the file (`0600`). `--icloud`
@@ -428,6 +438,8 @@ photoctl mcp config                # a snippet for other MCP clients
 photoctl mcp token --copy          # the Tailscale token, to the clipboard only
 photoctl mcp tools
 photoctl mcp doctor                # the launcher, the tools, and the connections
+photoctl mcp raw-default on        # photoctl_search looks for RAW photos when no subtype is given
+photoctl mcp icloud-default on     # photoctl_search downloads images from iCloud to read what they show
 photoctl mcp export-folders        # where photoctl_export may write; add or remove a folder
 ```
 

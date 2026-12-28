@@ -95,15 +95,15 @@ def test_a_long_call_becomes_a_task_and_keeps_its_result(slow):
     slow.executor.release.set()
     detail = wait_for(slow, task["taskId"], "completed")
     assert detail["resultType"] == "complete"
-    assert detail["result"]["structuredContent"]["tool"] == "photoctl_stats"
+    assert detail["result"]["content"][0]["type"] == "text"
 
 
 def test_a_short_call_and_an_app_without_tasks_get_the_result_itself(slow):
     slow.executor.release.set()
-    assert "structuredContent" in slow.handle(call("photoctl_stats", extensions=TASKS))["result"]
+    assert "content" in slow.handle(call("photoctl_stats", extensions=TASKS))["result"]
     slow.executor.release.clear()
     threading.Timer(0.1, slow.executor.release.set).start()
-    assert "structuredContent" in slow.handle(call("photoctl_stats"))["result"]
+    assert "content" in slow.handle(call("photoctl_stats"))["result"]
 
 
 def test_cancelling_a_task_stops_the_call(slow):

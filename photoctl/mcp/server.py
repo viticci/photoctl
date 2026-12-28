@@ -40,7 +40,8 @@ from .protocol import (
     server_capabilities,
     wrap_result,
 )
-from .results import envelope, text_content
+from .lean import result_text
+from .results import envelope
 from .schema import validate_arguments
 from .skills import SKILL_SCHEME, read_skill_file, skill_get, skills_list
 from .tasks import INTERNAL_MESSAGE, TASK_AFTER_SECONDS, Call, TaskStore
@@ -179,7 +180,7 @@ class Dispatcher:
         if method == "ping":
             return {}  # 2026-07-28 has no ping, but some clients still send it.
         if method == "tools/list":
-            return {"tools": [spec.descriptor(files=context.files is not None) for spec in TOOLS]}
+            return {"tools": [spec.descriptor(files=context.files is not None) for spec in TOOLS if spec.listed]}
         if method == "tools/call":
             return self._tools_call(params, request.get("id"), context)
         if context.is_modern and method in TASK_METHODS:
@@ -254,7 +255,7 @@ class Dispatcher:
             finally:
                 if staged is not None:
                     staged.unlink(missing_ok=True)
-            return self._result(payload, downloads)
+            return self._result(payload, arguments, downloads)
 
         return self._run(spec, work, cancel, context)
 
@@ -272,13 +273,12 @@ class Dispatcher:
         call.wait()
         return call.outcome()
 
-    def _result(self, payload: dict[str, Any], downloads: bool) -> dict[str, Any]:
+    def _result(self, payload: dict[str, Any], arguments: dict[str, Any], downloads: bool) -> dict[str, Any]:
         # An image rides as its own content block, never as base64 inside
         # the JSON text a client may read aloud or log.
         extra = payload.pop("_content", [])
         result: dict[str, Any] = {
-            "content": [*extra, {"type": "text", "text": text_content(payload)}],
-            "structuredContent": payload,
+            "content": [*extra, {"type": "text", "text": result_text(payload, arguments)}],
             "isError": not payload["succeeded"],
         }
         if downloads and payload["tool"] == "photoctl_export" and isinstance(payload["result"], dict):
@@ -336,7 +336,7 @@ def _refused(tool: str, message: str) -> dict[str, Any]:
 
     error = json.dumps({"status": "error", "code": "invalid_argument", "message": message})
     payload = envelope(tool=tool, exit_code=2, stdout="", stderr=error, duration_seconds=0)
-    return {"content": [{"type": "text", "text": text_content(payload)}], "structuredContent": payload, "isError": True}
+    return {"content": [{"type": "text", "text": result_text(payload)}], "isError": True}
 
 
 def _remote_path(path: str) -> str:

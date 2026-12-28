@@ -2,8 +2,8 @@
 
 MCP (Model Context Protocol) is the open protocol AI apps use to discover
 and call tools. With PhotoCTL connected, Claude Code, Claude Desktop,
-Codex, Grok Build, Antigravity, Hermes, and other MCP clients get 18 tools
-with validated arguments. Clients on MCP 2026-07-28 can also use the [`photos` skill](#skill),
+Codex, Grok Build, Antigravity, Hermes, and other MCP clients get 10 tools with validated
+arguments. Clients on MCP 2026-07-28 can also use the [`photos` skill](#skill),
 [long calls as tasks](#long-calls), and [file transfer](#files). No tool
 changes the library; `photoctl_export` writes new files into a folder you
 allowed.
@@ -124,69 +124,101 @@ These steps are for version 1.159 of the app.
 
 ## Tools
 
-Read tools return the same JSON as `photoctl <command> --json`. Asset,
-album, and folder rows carry `id`, `localIdentifier`, and
-`cloudIdentifier` when present. Pass the numeric `id` when you have it.
+An agent reads every tool description in every conversation, so the server
+lists only what no other tool covers, in few words. Limits it does not mention
+are still checked, and an error names the one that was broken.
 
 | Tool | Arguments | Runs |
 | --- | --- | --- |
 | `photoctl_doctor` | none | `doctor --for-agent` |
-| `photoctl_capabilities` | none | `capabilities` |
 | `photoctl_albums` | `kind`, `limit`, `offset` | `albums` |
-| `photoctl_folders` | `folder` / `id` / `name`, `limit` | `folders` |
-| `photoctl_show` | `asset_id` | `show ID` |
-| `photoctl_recent` | `type`, `subtype`, `sort`, `limit`, `cursor` (or `offset`), `favorites` (`true` for only favorites, `false` for the rest), dates taken and added | `recent --cursor` |
-| `photoctl_search` | the above plus `query`, `album` / `album_id`, `near` / `radius`, `keyword`, `text_in_image`, `label`, `icloud` | `search --cursor -- QUERY` |
-| `photoctl_info` | `asset_id` | `info ID` |
+| `photoctl_search` | `type`, `subtype`, `unedited`, `sort`, `limit`, `cursor`, `favorites` (`true` for only favorites, `false` for the rest), dates taken and added, `query`, `album` / `album_id`, `near` / `radius`, `keyword`, `text_in_image`, `label` | `search --cursor -- QUERY` |
 | `photoctl_lookup` | `asset_ids` (1-50) | `lookup -- IDS` |
-| `photoctl_preview` | `asset_id`, `width` (64-2048, default 1024), `icloud` | the host's preview, as an image |
-| `photoctl_resources` | `asset_id` | `resources ID` |
-| `photoctl_favorites` | `type`, `subtype`, `sort`, `limit`, `cursor` (or `offset`) | `favorites --cursor` |
+| `photoctl_preview` | `asset_id` or `asset_ids` (up to 24), `width` (64-2048, default 756), `zoomX`, `zoomY` | the host's preview, as an image |
 | `photoctl_selection` | none | `selection` |
 | `photoctl_duplicates` | `type`, dates, `album` / `album_id`, `verify`, `icloud`, `limit`, `offset` | `duplicates` |
-| `photoctl_export` | `asset_id`, `destination` (absolute folder), `resources`, `icloud` | `export ID --out DIR` |
+| `photoctl_export` | `asset_id`, `destination` (absolute folder), `resources` | `export ID --out DIR` |
 | `photoctl_match` | `file` (an absolute path, or a [file the app sends](#files)), `icloud`, `full` | `match FILE` |
-| `photoctl_stats` | none | `stats` |
 | `photoctl_run` | `args` (exact argv items, required, at most 127) | that read-only command |
 
 Every tool but one is `readOnlyHint: true`. `photoctl_export` is
 `readOnlyHint: false`, because it creates files, and
-`destructiveHint: false`, because it never replaces one. No tool
-changes the library.
+`destructiveHint: false`, because it never replaces one.
+
+Eight more still work when they are called by name, for prompts and scripts
+that use them: `photoctl_recent` and `photoctl_favorites` (now `photoctl_search`),
+`photoctl_show`, `photoctl_info`, and `photoctl_resources` (now
+`photoctl_lookup`), and `photoctl_folders`, `photoctl_stats`, and
+`photoctl_capabilities` (now `photoctl_run`).
 
 Each tool lists its accepted arguments. `search` takes album and location
 filters; `duplicates` also takes album filters. Dates are accepted by
-`recent`, `search`, and `duplicates`, but not `favorites`.
+`search` and `duplicates`.
 
 Search text matches filenames, album titles, ids, and on macOS 27
 captions and keywords. `text_in_image` and `label` are read by Vision on
 this Mac, not by Photos' own index; see [commands.md](commands.md#search).
 The `query` goes to the CLI after `--`, so text that starts with a dash
 (`--hidden`, `-1`) stays text instead of becoming a flag.
-`photoctl_favorites` lists favorited assets; it does not change them.
-`photoctl_resources` says, for each file, whether it is stored in iCloud
-(`inCloud`) and whether it is on this Mac (`locallyAvailable`). Check it
-before an export to know whether `icloud: true` will be needed.
+`photoctl_lookup` says, for each file, whether it is stored in iCloud
+(`inCloud`) and whether it is on this Mac (`locallyAvailable`).
+
+`photoctl mcp raw-default on` in Terminal makes `raw` the default `subtype` of
+`photoctl_search`. It is off to start with. A call can still name another
+subtype, or `any`. A search for videos or audio never gets it. A result it
+narrowed says so in `filter`.
+
+### What is fetched from iCloud
+
+`photoctl_preview` and `photoctl_export` work on photos the app names, so they
+download what is not on this Mac. Nothing is asked first.
+
+A search with `text_in_image` or `label` reads up to 100 images a page that
+nobody named, so it reads only what is on this Mac. `coverage.unreadable`
+counts the others. To let these searches download them:
+
+```bash
+photoctl mcp icloud-default on           # off to start with; no tool can change it
+```
+
+`photoctl_match`, and `photoctl_duplicates` with `verify`, download only with
+`icloud: true`. Preview, export, and search still take `icloud` as well,
+though it is not listed: `false` means no download, whatever the setting.
 
 ### `photoctl_preview`
 
-Returns an MCP `image` content block (`image/jpeg`) and metadata:
-`width`, `height`, `bytes`, `kind` (`image` or `videoFrame`), and the
-`source` asset's id, identifier, media type, and pixel size. The image is
-never repeated as base64 inside the JSON.
+Returns an MCP `image` content block (`image/jpeg`) and JSON with the photo's
+`id` and the preview's `width` and `height`. `kind` is `videoFrame` for a video,
+and `edited` is `true` for a photo with an edit. The image is never repeated as
+base64 inside the JSON.
+
+`zoomX` and `zoomY`, measured on the picture as shown, after any crop, show the part around that point at full resolution, at
+most `width` pixels across, instead of the whole photo made smaller. The
+result then has `zoomed: true`.
+
+`asset_ids` puts up to 24 photos in one picture with the id under each. `rows`
+lists the same ids as they are laid out. Two to four photos are drawn large to
+compare them, with small faces larger below each; a smaller `width` is not used.
+A photo with an edit says `edited`. With more, the picture is 1120
+pixels wide unless `width` says otherwise, and `similar` groups the ids of photos
+that were taken within minutes and look like one scene. That is a hint: it can
+miss one, or join two moments. A photo that cannot be shown leaves a gray tile that says
+why, and the others still come. `notes` says the same by id: `not found`,
+`in iCloud`, `timed out`, `no preview`, `small copy` when nothing larger could be
+had, or how many faces were enlarged when there was no room for all. There is no zoom.
 
 It is a derived preview, never the original: use `photoctl_export` for
-files. Without `icloud: true` it never downloads. An asset only in iCloud
-answers `isError: true` with `available: false`, the reason, and
-`retryWith: {"icloud": true}`, and a `note` telling the agent to ask the
-user before that download.
+files. The host uses the copy on this Mac when it is good enough for the size
+asked for, and otherwise fetches one of that size from iCloud. Only a zoom
+or an export fetches the original.
 
 ### `photoctl_export`
 
 Copies files into `destination`, which must be an absolute path: the
 server's working directory is wherever the AI app started it. Same
 behavior as [`photoctl export`](commands.md#export): new files only,
-never a replacement, SHA-256 per file, iCloud only with `icloud: true`.
+never a replacement, SHA-256 per file. An original only in iCloud is
+downloaded first.
 Over Tailscale, `destination` is a folder on this Mac, not on the device
 asking.
 
@@ -219,12 +251,12 @@ the token cannot find out which other files are on this Mac.
 
 ## Paging
 
-`photoctl_recent`, `photoctl_search`, and `photoctl_favorites` read by
-cursor. Without an `offset` above 0, each call is one page with
-`nextCursor` while more is left and `coverage` saying how far it read.
+`photoctl_search` reads by cursor. Without an `offset` above 0, each call is one page with
+`nextCursor` while more is left. When a page stopped early for another
+reason, `coverage` says how far it read and why.
 Pass `nextCursor` back as `cursor` with the same filters; `limit` may
 change. The last page
-has no `nextCursor` and `coverage.complete: true`. Pages go on to the end
+has no `nextCursor`. Pages go on to the end
 of the library, past the 500-row and 2,000-asset limits of one call.
 
 Passing an `offset` above 0 selects simple offset paging inside the first
@@ -233,26 +265,29 @@ it in as a default.
 
 ## Results
 
-Every tool answers with the same envelope in `structuredContent`:
+A tool answers with one block of JSON text, after the image if there is one.
+A list command puts its rows in `items` with a `count` (`albums` keeps its own
+`albums` key). There is no `structuredContent`: it would repeat the same JSON,
+and some apps give an agent both.
 
-| Field | Meaning |
-| --- | --- |
-| `tool` | the tool that ran |
-| `exitCode`, `succeeded` | what `photoctl` returned |
-| `result` | the parsed `--json` output |
-| `stdout` | output that was not JSON; empty otherwise |
-| `stderr` | what the command printed on stderr, as a string. An error object or a partial-result notice arrives as JSON text inside it |
-| `durationSeconds` | how long the call took |
-| `truncated` | rows or stderr were cut |
+The JSON is that of `photoctl <command> --json` without what an agent rarely
+needs:
 
-A list command puts its rows in `result.items` with a `count`
-(`albums` keeps its own `albums` key). The same JSON is repeated in the
-text content block, which is what MCP asks a server to do for clients
-that do not read `structuredContent`.
+- A field that is empty, false, or the usual value (a photo, on this Mac, in
+  the user's own library) is left out.
+- A row names a photo by its `id`, without the two Photos identifiers.
+- A list leaves out type identifiers, pixel sizes, whether the original is also
+  in iCloud, and the dates it is not sorted or filtered by. `photoctl_lookup`
+  has them. `photoctl_match` keeps the pixel sizes, to tell a resized copy.
+- `photoctl_doctor` lists only the checks that did not pass.
+- `photoctl_run` leaves nothing out.
+
+A failed call has `isError: true` and a `code` and `message`. A `notice` is what
+a command that worked still had to say.
 
 ### When the rows do not fit
 
-Row lists use a 48,000-byte budget; image content is separate. A single
+Row lists use a 48,000-byte budget, counted without the fields left out; image content is separate. A single
 record or a response with several lists stays whole, even above that budget.
 MCP has no paging for tool answers, so PhotoCTL puts its continuation
 fields inside the result.
@@ -260,7 +295,8 @@ fields inside the result.
 A cursor page that does not fit is not cut: its `nextCursor` points past
 every row it read, so cutting rows would skip them. The server asks the
 host again for as many rows as fit, and returns that page with its own
-`nextCursor`.
+`nextCursor` and a `note` that says so. For photos that is about 300 rows,
+whatever the `limit`.
 
 An offset page or another list that does not fit keeps as many **whole**
 rows as fit and adds:
@@ -313,7 +349,7 @@ tool:
 | `photoctl://capabilities` | JSON | The `capabilities` report: features, metadata fields, permissions |
 | `photoctl://guide` | Markdown | A short guide: paging, what search matches, permissions and file output |
 | `photoctl://asset/{id}` | JSON | One asset's `info` record (template) |
-| `photoctl://asset/{id}/preview` | JPEG | A 1024-pixel preview, from what is on this Mac (template) |
+| `photoctl://asset/{id}/preview` | JPEG | A 756-pixel preview. Never downloads (template) |
 
 Prefer the numeric id in a template; percent-encode a Photos identifier.
 A missing asset is MCP error `-32002` (resource not found). A client on MCP

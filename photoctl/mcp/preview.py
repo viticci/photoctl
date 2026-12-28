@@ -1,10 +1,9 @@
 """`photoctl_preview`: an asset's preview as an MCP image block.
 
 The Capability Host already renders a derived JPEG for `--images`. This
-returns it to a vision-capable client as a real image, with the facts an
-agent needs beside it: the size it was drawn at, the asset it came from,
-and whether it is a photo or a video's poster frame. It is never the
-original file, and it never reaches iCloud unless the caller allows it.
+returns it to a vision-capable client as a real image, with the size it was
+drawn at. It is never the original file. The host uses the copy on this Mac when
+it is good enough for the size asked for, and fetches a better one when not.
 """
 
 from __future__ import annotations
@@ -15,10 +14,17 @@ import struct
 import time
 from typing import Any
 
-from ..broker import HostedBrokerError, request_preview, run_hosted
+from ..broker import HostedBrokerError, request_preview, request_sheet, run_hosted
+from ..commands import SHEET_COLUMNS
 from ..exit_codes import exit_code_for
 
-DEFAULT_WIDTH = 1024
+#: Claude reads a picture in squares of 28 pixels, one token each: 27 by 21 for
+#: a photo at this size, about half of what 1024 pixels cost.
+DEFAULT_WIDTH = 756
+#: Several photos in one picture: 40 squares across, so 10 for each photo.
+SHEET_WIDTH = 1120
+#: A few are there to be compared: as large as one photo alone, or as fits.
+COMPARE_WIDTHS = {1: DEFAULT_WIDTH, 2: 2 * DEFAULT_WIDTH, 3: 2048, 4: 2048}
 MIME_TYPE = "image/jpeg"
 
 
@@ -45,50 +51,64 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def zoom_of(arguments: dict[str, Any]) -> str | None:
+    """The two zoom numbers as the CLI spells them. One alone centers the other."""
+
+    x, y = arguments.get("zoomX"), arguments.get("zoomY")
+    if x is None and y is None:
+        return None
+    return f"{0.5 if x is None else float(x)},{0.5 if y is None else float(y)}"
+
+
 def preview_result(arguments: dict[str, Any]) -> dict[str, Any]:
+    if (arguments.get("asset_id") is None) == (not arguments.get("asset_ids")):
+        error = HostedBrokerError("invalid_argument", "Give asset_id for one photo, or asset_ids for several.")
+        return _failure(error, time.perf_counter(), {"available": False})
+    if arguments.get("asset_ids"):
+        return sheet_result(arguments)
     token = str(arguments["asset_id"])
     width = int(arguments.get("width") or DEFAULT_WIDTH)
-    icloud = bool(arguments.get("icloud"))
+    zoom = zoom_of(arguments)
     started = time.perf_counter()
     try:
         asset = run_hosted(["show", "--", token])["asset"]
     except HostedBrokerError as error:
         return _failure(error, started, {"available": False})
-    source = {
-        "id": asset.get("id"),
-        "localIdentifier": asset.get("localIdentifier"),
-        "mediaType": asset.get("mediaType"),
-        "pixelWidth": asset.get("pixelWidth"),
-        "pixelHeight": asset.get("pixelHeight"),
-        "locallyAvailable": asset.get("locallyAvailable"),
-    }
     try:
-        data = request_preview(token, width=width, icloud=icloud)
+        data = request_preview(token, width=width, zoom=zoom, icloud=arguments.get("icloud") is not False)
     except HostedBrokerError as error:
-        # Say why there is no image, and what would change that. An asset
-        # only in iCloud is not an error in the asset: it is a choice the
-        # caller has not made yet.
-        result: dict[str, Any] = {"available": False, "source": source, "icloud": icloud}
-        if not icloud and "iCloud" in error.message:
-            result["retryWith"] = {"icloud": True}
-            # Without this, an agent read `retryWith` as an instruction and
-            # downloaded the image on its own.
-            result["note"] = "Retrying with icloud downloads from iCloud. Ask the user before you do."
-        return _failure(error, started, result)
+        return _failure(error, started, {"available": False})
     size = jpeg_size(data)
-    result = {
-        "available": True,
-        "kind": "videoFrame" if asset.get("mediaType") == "video" else "image",
-        "mimeType": MIME_TYPE,
-        "width": size[0] if size else None,
-        "height": size[1] if size else None,
-        "bytes": len(data),
-        "requestedWidth": width,
-        "icloud": icloud,
-        "source": source,
-        "note": "A derived JPEG preview, not the original file. Use photoctl_export for originals.",
-    }
-    envelope = _envelope(0, result, "", started)
+    result = {"id": asset.get("id"), "width": size[0] if size else None, "height": size[1] if size else None}
+    if zoom is not None:
+        result["zoomed"] = True
+    if asset.get("mediaType") == "video":
+        result["kind"] = "videoFrame"
+    elif asset.get("hasAdjustments"):
+        result["edited"] = True
+    envelope = result_envelope("photoctl_preview", 0, result, "", started)
+    envelope["_content"] = [
+        {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": MIME_TYPE}
+    ]
+    return envelope
+
+
+def sheet_result(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Several photos in one picture, and which id is where in it."""
+
+    started = time.perf_counter()
+    ids = [str(item) for item in arguments["asset_ids"]]
+    try:
+        if zoom_of(arguments) is not None:
+            raise HostedBrokerError("invalid_argument", "zoomX and zoomY need a single asset_id.")
+        # Asked for less, faces came back too small to compare.
+        width = max(int(arguments.get("width") or 0), COMPARE_WIDTHS.get(len(ids), 0)) or SHEET_WIDTH
+        data, about = request_sheet(ids, width=width, icloud=arguments.get("icloud") is not False)
+    except HostedBrokerError as error:
+        return _failure(error, started, {"available": False})
+    rows = [ids[start : start + SHEET_COLUMNS] for start in range(0, len(ids), SHEET_COLUMNS)]
+    result = {"rows": rows, **about}
+    envelope = result_envelope("photoctl_preview", 0, result, "", started)
     envelope["_content"] = [
         {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": MIME_TYPE}
     ]
@@ -98,12 +118,12 @@ def preview_result(arguments: dict[str, Any]) -> dict[str, Any]:
 def _failure(error: HostedBrokerError, started: float, result: dict[str, Any]) -> dict[str, Any]:
     stderr = json.dumps({"status": "error", "code": error.code, "message": error.message}, sort_keys=True)
     result = {**result, "code": error.code, "message": error.message}
-    return _envelope(exit_code_for(error.code), result, stderr, started)
+    return result_envelope("photoctl_preview", exit_code_for(error.code), result, stderr, started)
 
 
-def _envelope(exit_code: int, result: dict[str, Any], stderr: str, started: float) -> dict[str, Any]:
+def result_envelope(tool: str, exit_code: int, result: dict[str, Any], stderr: str, started: float) -> dict[str, Any]:
     return {
-        "tool": "photoctl_preview",
+        "tool": tool,
         "exitCode": exit_code,
         "succeeded": exit_code == 0,
         "result": result,

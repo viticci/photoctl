@@ -136,6 +136,8 @@ public struct AssetQuery: Sendable, Equatable {
     public var hiddenOnly: Bool
     public var availability: AvailabilityFilter?
     public var subtype: MediaSubtypeFilter?
+    /// Only assets nobody has edited, in Photos or another app.
+    public var unedited = false
     public var sort: AssetSort
     public var limit: Int
     public var createdAfter: Date?
@@ -164,7 +166,7 @@ public struct AssetQuery: Sendable, Equatable {
         self.offset = offset
     }
     public var includeHidden: Bool { hiddenOnly }
-    public var usesPostFetchFilter: Bool { availability != nil || subtype != nil }
+    public var usesPostFetchFilter: Bool { availability != nil || subtype != nil || unedited }
     public var usesAddedRange: Bool { addedAfter != nil || addedBefore != nil }
     /// True when the answer is a page of a resumable walk, not an offset
     /// into the first `maxLimit` matches.

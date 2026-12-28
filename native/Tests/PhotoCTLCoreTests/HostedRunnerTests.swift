@@ -106,7 +106,7 @@ struct HostedRunnerTests {
 
     @Test func previewUsesHostBytes() throws {
         let library = FakeFixtures.holidayLibrary()
-        let data = try library.requestPreview(token: "1", width: 512, allowNetwork: false)
+        let data = try library.requestPreview(token: "1", width: 512, zoom: nil, allowNetwork: false)
         #expect(data.starts(with: [0xFF, 0xD8, 0xFF]))
     }
 

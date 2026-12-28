@@ -80,7 +80,7 @@ def test_preview_writes_jpeg(tmp_path, monkeypatch, capsys):
     dest = tmp_path / "out.jpg"
     jpeg = b"\xff\xd8\xff" + b"preview"
 
-    def fake_preview(token, *, width=2048, icloud=False, timeout=90):
+    def fake_preview(token, *, width=2048, zoom=None, icloud=False, timeout=90):
         assert token == "42"
         assert width == 1280
         assert icloud is True
@@ -95,11 +95,27 @@ def test_preview_writes_jpeg(tmp_path, monkeypatch, capsys):
     assert payload["path"].endswith("out.jpg")
 
 
+def test_preview_of_several_ids_is_one_picture(tmp_path, monkeypatch, capsys):
+    dest = tmp_path / "sheet.jpg"
+    asked = []
+    about = {"notes": {"43": "not found"}}
+    monkeypatch.setattr("photoctl.broker.request_sheet", lambda ids, **_k: asked.append(ids) or (b"\xff\xd8\xff", about))
+    assert main(["preview", "42", "43", "--out", str(dest), "--json"]) == 0
+    assert asked == [["42", "43"]]
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ids"] == ["42", "43"] and payload["notes"] == about["notes"]
+    assert main(["preview", "42", "43", "--out", str(dest)]) == 0
+    assert "43: not found" in capsys.readouterr().err
+    assert main(["preview", "42", "43", "--out", str(dest), "--zoom", "0.5,0.5", "--json"]) == 2
+    assert main(["preview", *map(str, range(25)), "--out", str(dest), "--json"]) == 2
+    assert len(asked) == 2
+
+
 def test_preview_creates_a_missing_parent_directory(tmp_path, monkeypatch, capsys):
     dest = tmp_path / "new" / "deeper" / "out.jpg"
     monkeypatch.setattr(
         "photoctl.broker.request_preview",
-        lambda token, *, width=2048, icloud=False, timeout=90: b"\xff\xd8\xffbytes",
+        lambda token, *, width=2048, zoom=None, icloud=False, timeout=90: b"\xff\xd8\xffbytes",
     )
     assert main(["preview", "42", "--out", str(dest), "--json"]) == 0
     assert dest.is_file()
@@ -112,7 +128,7 @@ def test_a_failed_preview_leaves_no_directory_behind(tmp_path, monkeypatch, caps
 
     from photoctl.broker import HostedBrokerError
 
-    def refuse(token, *, width=2048, icloud=False, timeout=90):
+    def refuse(token, *, width=2048, zoom=None, icloud=False, timeout=90):
         raise HostedBrokerError("not_found", "Unknown numeric id 999999999.")
 
     monkeypatch.setattr("photoctl.broker.request_preview", refuse)
@@ -126,7 +142,7 @@ def test_a_failed_preview_leaves_no_directory_behind(tmp_path, monkeypatch, caps
 def test_a_refused_preview_id_exits_two(tmp_path, monkeypatch, capsys):
     from photoctl.broker import HostedBrokerError
 
-    def refuse(token, *, width=2048, icloud=False, timeout=90):
+    def refuse(token, *, width=2048, zoom=None, icloud=False, timeout=90):
         raise HostedBrokerError("invalid_argument", "hosted argv exceeds 48 KiB")
 
     monkeypatch.setattr("photoctl.broker.request_preview", refuse)
@@ -154,7 +170,7 @@ def test_an_out_of_range_preview_width_is_refused(value, tmp_path, monkeypatch, 
 def test_every_width_inside_the_range_reaches_the_host(value, tmp_path, monkeypatch):
     asked: list[int] = []
 
-    def record(token, *, width=2048, icloud=False, timeout=90):
+    def record(token, *, width=2048, zoom=None, icloud=False, timeout=90):
         asked.append(width)
         return b"\xff\xd8\xffbytes"
 

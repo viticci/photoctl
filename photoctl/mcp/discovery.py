@@ -31,13 +31,12 @@ library. `photoctl_export` is the one tool that writes, and it writes new
 files inside the folders the user allowed (`~/Pictures/PhotoCTL` unless they
 changed the list). It never replaces a file.
 
-- Rows carry a numeric `id`. Pass it to photoctl_show, photoctl_info,
-  photoctl_lookup (several at once), photoctl_preview (see the image), and
-  photoctl_export (copy the files).
-- photoctl_recent, photoctl_search and photoctl_favorites answer one page
+- Rows carry a numeric `id`. Pass it to photoctl_lookup (the whole record),
+  photoctl_preview (see the image, or up to 24 in one picture), and photoctl_export (copy the files).
+- photoctl_search lists the most recent, or what its filters match, one page
   at a time. While `nextCursor` is present there is more: pass it back as
-  `cursor` with the same filters. `coverage.complete` is true only at the
-  end. A page is never the whole library unless it says so.
+  `cursor` with the same filters. A page is never the whole library while
+  there is a `nextCursor`.
 - Search text matches filenames, album titles, captions and keywords.
   `text_in_image` and `label` are read by Vision on this Mac, at most 100
   images a page. `coverage.unreadable` counts images that were not read:
@@ -49,7 +48,10 @@ changed the list). It never replaces a file.
 - photoctl_match takes a photo or video file and says whether the library
   already has it. Only `exact` means the same bytes; `complete: false`
   means a copy could still exist.
-- iCloud downloads happen only when a tool is called with `icloud: true`.
+- photoctl_preview and photoctl_export fetch the photos you name from iCloud when
+  this Mac has no good copy. A `text_in_image` or `label` search reads only what is
+  on this Mac, unless the user allowed more with `photoctl mcp icloud-default on`.
+  photoctl_match and photoctl_duplicates with `verify` take `icloud`: ask first.
 - If the Capability Host is unavailable, call photoctl_doctor and follow
   its fix. Never grant Photos to Terminal, Python, or the AI app.
 """
@@ -83,7 +85,7 @@ RESOURCE_TEMPLATES = [
         "uriTemplate": "photoctl://asset/{id}/preview",
         "name": "asset-preview",
         "title": "Asset preview",
-        "description": "A 1024-pixel JPEG preview of one asset, from what is on this Mac. Not the original file.",
+        "description": "A 756-pixel JPEG preview of one asset, from what is on this Mac. Not the original file.",
         "mimeType": "image/jpeg",
     },
 ]
@@ -120,7 +122,7 @@ def read_resource(uri: str, executor: Any) -> dict[str, Any]:
         rest = uri[len(ASSET_PREFIX) :]
         token = unquote(rest[: -len("/preview")] if rest.endswith("/preview") else rest)
         if token and rest.endswith("/preview"):
-            payload = executor.call_tool(TOOLS_BY_NAME["photoctl_preview"], {"asset_id": token})
+            payload = executor.call_tool(TOOLS_BY_NAME["photoctl_preview"], {"asset_id": token, "icloud": False})
             image = next((block for block in payload.get("_content", []) if block.get("type") == "image"), None)
             if image is None:
                 _raise_for(payload, uri)
@@ -142,9 +144,9 @@ def get_prompt(name: str, arguments: dict[str, Any] | None, *, today: _dt.date |
         body = (
             f"Find screenshots in my Photos library whose image contains the text {json.dumps(text)}. "
             f'Call photoctl_search with subtype "screenshot" and text_in_image {json.dumps(text)}. '
-            "Each page reads at most 100 images; call again with its nextCursor until coverage.complete "
-            "is true or you have enough matches. Report coverage.unreadable honestly: those images were "
-            "not read. Do not pass icloud: true unless I agree to downloads. Show me the best matches "
+            "Each page reads at most 100 images; call again with its nextCursor until there is none "
+            "or you have enough matches. Tell me how many images coverage.unreadable counts, if any: "
+            "they were not read, so they are unknown. Show me the best matches "
             "with photoctl_preview."
         )
     elif name == "recent-imports":
@@ -157,7 +159,7 @@ def get_prompt(name: str, arguments: dict[str, Any] | None, *, today: _dt.date |
             raise JsonRpcError(INVALID_PARAMS, "days must be a whole number from 1 to 3650")
         since = (today or _dt.date.today()) - _dt.timedelta(days=int(raw))
         body = (
-            f"List what was added to my Photos library since {since.isoformat()}. Call photoctl_recent "
+            f"List what was added to my Photos library since {since.isoformat()}. Call photoctl_search "
             f'with sort "added" and added_since "{since.isoformat()}", and follow nextCursor to the end. '
             "Summarize by day and by type (photos, videos, screenshots), and preview a few highlights "
             "with photoctl_preview."

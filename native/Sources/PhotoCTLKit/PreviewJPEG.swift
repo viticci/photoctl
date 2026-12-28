@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -15,11 +16,21 @@ public enum PreviewJPEG {
     public static func request(
         for asset: PHAsset,
         maxPixelSize: Int = PreviewJPEG.maxPixelSize,
+        zoom: PreviewZoom? = nil,
         allowNetwork: Bool
     ) throws -> Data {
         let pixelSize = min(max(maxPixelSize, 1), Self.maxPixelSize)
         if asset.mediaType == .video {
+            guard zoom == nil else { throw PhotoCTLError.unsupported("PhotoCTL zooms into photos, not videos.") }
             return try videoStill(for: asset, maxPixelSize: pixelSize, allowNetwork: allowNetwork)
+        }
+        if allowNetwork, zoom == nil {
+            // The whole photo made smaller needs a copy of that size, not the
+            // original, which for a RAW file is a download many times larger.
+            if let local = try? request(for: asset, maxPixelSize: pixelSize, allowNetwork: false) { return local }
+            if let image = try ImageLoader.cgImage(for: asset, maxPixelSize: pixelSize, allowNetwork: true, wait: waitTime()) {
+                return try jpeg(image)
+            }
         }
         let options = PHImageRequestOptions()
         options.version = .current
@@ -69,6 +80,7 @@ public enum PreviewJPEG {
                     : "Photos did not return image data. Use --icloud if the original is only in iCloud."
             )
         }
+        if let zoom { return try encode(payload, zoom: zoom, maxPixelSize: pixelSize) }
         return try encode(payload, maxPixelSize: pixelSize)
     }
 
@@ -110,7 +122,7 @@ public enum PreviewJPEG {
         }
     }
 
-    private static func waitTime() -> TimeInterval {
+    static func waitTime() -> TimeInterval {
         waitSeconds(remaining: HostDeadline.remaining())
     }
 
@@ -138,7 +150,32 @@ public enum PreviewJPEG {
         return try jpeg(image)
     }
 
-    private static func jpeg(_ image: CGImage) throws -> Data {
+    /// Part of the picture, pixel for pixel. Core Image reads only that part.
+    public static func encode(_ data: Data, zoom: PreviewZoom, maxPixelSize: Int) throws -> Data {
+        let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType) as String?
+        let image: CIImage?
+        if let type, UTType(type)?.conforms(to: .rawImage) == true {
+            let raw = CIRAWFilter(imageData: data, identifierHint: type)
+            raw?.extendedDynamicRangeAmount = 0
+            image = raw?.outputImage
+        } else {
+            image = CIImage(data: data, options: [.applyOrientationProperty: true])
+        }
+        guard let image else { throw PhotoCTLError.previewUnavailable("Could not decode image data.") }
+        return try jpeg(image.cropped(to: zoom.area(in: image.extent, longestSide: maxPixelSize)))
+    }
+
+    /// The one Core Image context. Each keeps its own GPU memory.
+    static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh])
+
+    static func jpeg(_ image: CIImage) throws -> Data {
+        guard let space = CGColorSpace(name: CGColorSpace.displayP3),
+              let part = context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: space)
+        else { throw PhotoCTLError.previewUnavailable("Could not draw the photo.") }
+        return try jpeg(part)
+    }
+
+    static func jpeg(_ image: CGImage) throws -> Data {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             output,

@@ -22,7 +22,7 @@ import pytest
 from fakes import FakeCapabilityHost, ok_run
 from photoctl.mcp import jsonrpc, protocol
 from photoctl.commands import MAX_OFFSET
-from photoctl.mcp.catalog import MCP_TOOL_NAMES, TOOLS, TOOLS_BY_NAME
+from photoctl.mcp.catalog import TOOLS, TOOLS_BY_NAME
 from photoctl.mcp.executor import Executor, _force_json
 from photoctl.mcp.jsonrpc import (
     INTERNAL_ERROR,
@@ -40,8 +40,9 @@ from photoctl.mcp.protocol import (
     PROTOCOL_VERSION_META,
     SERVER_INFO_META,
 )
-from photoctl.mcp.results import envelope, text_content
-from photoctl.mcp.schema import TOOL_OUTPUT_SCHEMA, validate_arguments
+from photoctl.mcp.lean import AGENT_ICLOUD, CLI_ICLOUD, result_text
+from photoctl.mcp.results import envelope
+from photoctl.mcp.schema import validate_arguments
 from photoctl.mcp.server import Dispatcher
 from photoctl.mcp.skills import SKILLS_DIR
 from photoctl.mcp.transport_stdio import serve_stdio
@@ -302,9 +303,29 @@ def test_an_executor_failure_becomes_an_internal_error():
 # --- the tool catalogue ---------------------------------------------------
 
 
-def test_every_tool_is_listed(dispatcher):
+def test_every_tool_no_other_covers_is_listed(dispatcher):
     listed = dispatcher.handle(request("tools/list"))["result"]["tools"]
-    assert [tool["name"] for tool in listed] == list(MCP_TOOL_NAMES)
+    assert [tool["name"] for tool in listed] == [tool.name for tool in TOOLS if tool.listed]
+
+
+def test_a_tool_another_one_covers_still_works(dispatcher):
+    assert "result" in dispatcher.handle(request("tools/call", {"name": "photoctl_stats"}))
+
+
+def test_the_listing_leaves_out_what_the_server_checks_anyway():
+    spec = TOOLS_BY_NAME["photoctl_search"]
+    shown = spec.descriptor()["inputSchema"]["properties"]
+    assert shown["limit"] == {"type": "integer", "description": "Rows per page, 1-500. Default 25."}
+    assert "offset" not in shown
+    assert validate_arguments(spec.input_schema, {"offset": 3}) == {"offset": 3}
+    with pytest.raises(JsonRpcError):
+        validate_arguments(spec.input_schema, {"limit": 501})
+
+
+def test_the_listing_stays_small():
+    """An agent reads all of this in every conversation, used or not."""
+    listing = json.dumps([spec.descriptor() for spec in TOOLS if spec.listed])
+    assert len(listing) < 16_000
 
 
 @pytest.mark.parametrize("spec", TOOLS, ids=lambda spec: spec.name)
@@ -313,7 +334,6 @@ def test_every_tool_declares_whether_it_writes(spec):
     descriptor = spec.descriptor()
     assert descriptor["annotations"]["readOnlyHint"] is (spec.name != "photoctl_export")
     assert descriptor["annotations"]["destructiveHint"] is False
-    assert descriptor["outputSchema"] == TOOL_OUTPUT_SCHEMA
     assert descriptor["description"].strip()
 
 
@@ -329,14 +349,14 @@ def test_a_tool_call_needs_a_name(dispatcher):
 def test_an_unknown_tool_lists_the_real_ones(dispatcher):
     error = dispatcher.handle(request("tools/call", {"name": "photoctl_delete"}))["error"]
     assert error["code"] == INVALID_PARAMS
-    assert error["data"]["availableTools"] == list(MCP_TOOL_NAMES)
+    assert error["data"]["availableTools"] == list(TOOLS_BY_NAME)
 
 
-def test_a_tool_call_reports_its_payload_both_ways(dispatcher):
+def test_a_tool_call_answers_once(dispatcher):
     result = dispatcher.handle(request("tools/call", {"name": "photoctl_stats"}))["result"]
     assert result["isError"] is False
-    assert result["structuredContent"]["tool"] == "photoctl_stats"
-    assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+    assert "structuredContent" not in result
+    assert [block["type"] for block in result["content"]] == ["text"]
 
 
 def test_a_failing_tool_call_is_flagged_as_an_error():
@@ -497,7 +517,7 @@ def test_json_output_becomes_structured_result():
 
 
 def test_a_bare_array_is_wrapped_for_structured_content():
-    """MCP structuredContent must be an object, and photoctl lists arrays."""
+    """A result is an object, and photoctl lists arrays."""
     result = envelope(tool="t", exit_code=0, stdout="[1,2,3]", stderr="", duration_seconds=0.0)
     assert result["result"] == {"items": [1, 2, 3], "count": 3}
 
@@ -512,7 +532,7 @@ def asset_rows(count: int, *, pad: int = 200) -> list[dict]:
     """Rows shaped like the ones `recent --json` prints, at a real size."""
 
     return [
-        {"id": index, "filename": f"IMG_{index:05d}.JPG", "localIdentifier": "x" * pad}
+        {"id": index, "filename": f"IMG_{index:05d}.JPG", "localIdentifier": "x" * 20, "caption": "x" * pad}
         for index in range(count)
     ]
 
@@ -542,7 +562,7 @@ def test_an_oversized_row_set_keeps_whole_rows_and_counts_the_rest():
     assert 0 < result["returned"] < 400
     assert result["count"] == 400
     assert result["items"] == rows[: result["returned"]]
-    assert all(set(row) == {"id", "filename", "localIdentifier"} for row in result["items"])
+    assert all(set(row) == {"id", "filename", "localIdentifier", "caption"} for row in result["items"])
 
 
 def test_a_cut_row_set_stays_inside_the_byte_limit():
@@ -637,9 +657,106 @@ def test_a_nonzero_exit_did_not_succeed():
     assert result["exitCode"] == 2
 
 
-def test_the_text_content_is_the_structured_content():
-    payload = envelope(tool="t", exit_code=0, stdout="[]", stderr="", duration_seconds=0.0)
-    assert json.loads(text_content(payload)) == payload
+# --- what an agent is sent ------------------------------------------------
+
+ROW = {
+    "id": 7, "localIdentifier": "A/L0/001", "cloudIdentifier": "A:001:x", "originalFilename": "IMG_7.DNG",
+    "creationDate": "2026-09-25T10:00:00+02:00", "addedDate": "2026-09-26T10:00:00+02:00", "mediaType": "photo",
+    "mediaSubtypes": ["raw"], "favorite": False, "locallyAvailable": False, "pixelWidth": 8064, "pixelHeight": 6048,
+    "sourceType": "userLibrary", "caption": None, "keywords": [],
+}
+BRIEF = {
+    "id": 7, "originalFilename": "IMG_7.DNG", "creationDate": "2026-09-25T10:00:00+02:00", "mediaSubtypes": ["raw"],
+    "locallyAvailable": False,
+}
+
+
+def sent(tool, value, arguments=None, *, exit_code=0, stderr=""):
+    stdout = value if isinstance(value, str) else json.dumps(value)
+    return json.loads(result_text(envelope(tool=tool, exit_code=exit_code, stdout=stdout, stderr=stderr, duration_seconds=0.0), arguments))
+
+
+def test_a_list_keeps_what_tells_its_rows_apart():
+    page = {"items": [ROW], "count": 1, "nextCursor": "c", "coverage": {"stoppedBy": "limit", "complete": False}}
+    assert sent("photoctl_search", page) == {"items": [BRIEF], "count": 1, "nextCursor": "c"}
+
+
+def test_only_what_an_agent_is_sent_has_to_fit(executor, monkeypatch):
+    """Rows were cut by the size they had before the fields nobody reads were left out."""
+    rows = [{**ROW, "id": index} for index in range(300)]
+    monkeypatch.setattr(Executor, "_invoke", lambda self, argv, cancel: (0, json.dumps(rows), ""))
+    assert len(json.dumps(rows)) > 100_000
+    payload = executor.call_tool(TOOLS_BY_NAME["photoctl_search"], {"offset": 1, "limit": 300})
+    assert payload["truncated"] is False
+    text = result_text(payload, {})
+    assert len(json.loads(text)["items"]) == 300 and len(text) < 48_000
+
+
+def test_a_match_keeps_the_size_that_tells_a_resized_copy():
+    row = sent("photoctl_match", {"items": [{"match": "possible", "asset": ROW}]})["items"][0]["asset"]
+    assert (row["pixelWidth"], row["pixelHeight"]) == (8064, 6048)
+
+
+def test_a_list_sorted_by_one_date_and_filtered_by_another_keeps_both():
+    row = {**ROW, "modificationDate": "2026-09-27T10:00:00+02:00"}
+    brief = sent("photoctl_search", {"items": [row]}, {"sort": "modified", "added_since": "2026-09-01"})["items"][0]
+    assert {"modificationDate", "addedDate"} <= set(brief)
+
+
+def test_an_agent_learns_how_unread_images_can_be_read(repo_root):
+    """The host's advice is a flag an agent cannot pass."""
+    assert CLI_ICLOUD in (repo_root / "native/Sources/PhotoCTLCore/Browse.swift").read_text()
+    coverage = {"stoppedBy": "end", "complete": True, "unreadable": 3, "note": f"3 image(s) are unknown. {CLI_ICLOUD}"}
+    note = sent("photoctl_search", {"items": [], "coverage": coverage})["coverage"]["note"]
+    assert note == f"3 image(s) are unknown. {AGENT_ICLOUD}"
+    notice = json.dumps({"status": "notice", "code": "images_unreadable", "message": CLI_ICLOUD})
+    assert sent("photoctl_search", {"items": []}, stderr=notice)["notice"]["message"] == AGENT_ICLOUD
+
+
+def test_a_list_keeps_the_date_it_is_sorted_or_filtered_by():
+    for arguments in ({"sort": "added"}, {"added_since": "2026-09-01"}):
+        assert sent("photoctl_search", {"items": [ROW]}, arguments)["items"][0]["addedDate"] == ROW["addedDate"]
+
+
+def test_a_page_that_is_not_the_whole_answer_says_so():
+    coverage = {"stoppedBy": "scanBudget", "complete": False, "scanned": 100, "unreadable": 3}
+    assert sent("photoctl_search", {"items": [], "coverage": coverage})["coverage"] == coverage
+
+
+def test_a_lookup_keeps_the_whole_record():
+    record = sent("photoctl_lookup", {"items": [{"input": "7", "asset": ROW}]})["items"][0]["asset"]
+    assert record == {**BRIEF, "addedDate": ROW["addedDate"], "pixelWidth": 8064, "pixelHeight": 6048}
+
+
+def test_a_row_without_a_number_keeps_its_identifier():
+    row = {key: value for key, value in ROW.items() if key != "id"}
+    assert sent("photoctl_search", {"items": [row]})["items"][0]["localIdentifier"] == "A/L0/001"
+
+
+def test_albums_keep_their_dates_as_days():
+    album = {"id": 3, "localIdentifier": "B", "title": "Japan", "type": "user", "subtype": "regular", "assetCount": 9,
+             "startDate": "2026-01-02T10:00:00+13:00", "endDate": None}
+    assert sent("photoctl_albums", {"albums": [album]})["albums"] == [
+        {"id": 3, "title": "Japan", "assetCount": 9, "startDate": "2026-01-02"}
+    ]
+
+
+def test_run_answers_what_the_command_printed():
+    assert sent("photoctl_run", [ROW]) == {"items": [ROW], "count": 1}
+
+
+def test_doctor_names_only_what_is_wrong():
+    report = {"ok": False, "checks": [{"name": "a", "status": "ok"}, {"name": "b", "status": "fail", "fix": "do"}], "mcp": {"x": 1}}
+    # A failed check makes the command exit 1.
+    for exit_code in (0, 1):
+        assert sent("photoctl_doctor", report, exit_code=exit_code) == {"ok": False, "checks": [report["checks"][1]]}
+
+
+def test_a_failure_gives_its_code_and_message_and_a_notice_is_kept():
+    problem = json.dumps({"status": "error", "code": "not_found", "message": "no such photo"})
+    assert sent("photoctl_lookup", "", exit_code=1, stderr=problem) == {"code": "not_found", "message": "no such photo"}
+    assert sent("photoctl_lookup", "", exit_code=1, stderr="plain words") == {"message": "plain words"}
+    assert sent("photoctl_search", {"items": []}, stderr="partly read") == {"items": [], "notice": "partly read"}
 
 
 # --- the executor ---------------------------------------------------------

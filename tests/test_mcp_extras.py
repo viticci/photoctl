@@ -14,6 +14,7 @@ import pytest
 
 from fakes import FakeCapabilityHost, ok_run
 from photoctl import PROTOCOL_VERSION
+from photoctl.commands import MAX_SHEET_PHOTOS, SHEET_COLUMNS
 from photoctl.mcp.discovery import RESOURCE_NOT_FOUND, get_prompt
 from photoctl.mcp.executor import Executor
 from photoctl.mcp.jsonrpc import INVALID_PARAMS, JsonRpcError
@@ -60,6 +61,10 @@ def call(dispatcher: Dispatcher, name: str, arguments: dict) -> dict:
     return reply["result"] if "result" in reply else reply
 
 
+def answer(result: dict) -> dict:
+    return json.loads(result["content"][-1]["text"])
+
+
 def rpc(dispatcher: Dispatcher, method: str, params: dict | None = None) -> dict:
     return dispatcher.handle({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
 
@@ -89,33 +94,88 @@ def test_a_preview_is_a_real_image_block_with_its_facts_beside_it(monkeypatch, l
     # The JSON beside it never carries the image a second time.
     assert base64.b64encode(image).decode() not in text["text"]
     assert result["isError"] is False
-    facts = result["structuredContent"]["result"]
-    assert (facts["width"], facts["height"], facts["mimeType"]) == (1024, 768, "image/jpeg")
-    assert facts["source"]["id"] == 42
-    assert facts["kind"] == "image"
-    assert "_content" not in result["structuredContent"]
+    assert json.loads(text["text"]) == {"id": 42, "width": 1024, "height": 768}
+
+
+def test_several_photos_come_in_one_picture_that_says_which_is_where(monkeypatch, live_dispatcher):
+    image = jpeg(1120, 600)
+    with FakeCapabilityHost(lambda _request: {**ok_run("", preview=image), "previewSimilar": [[1, 2]]}) as fake:
+        fake.install(monkeypatch)
+        result = call(live_dispatcher, "photoctl_preview", {"asset_ids": ["1", "2", "3", "4", "5"]})
+        asked = [request["argv"] for request in fake.requests]
+    assert result["content"][0]["data"] == base64.b64encode(image).decode()
+    assert answer(result) == {"rows": [["1", "2", "3", "4"], ["5"]], "similar": [[1, 2]]}
+    assert asked == [["lookup", "--images", "--image-width", "1120", "--icloud", "--", "1", "2", "3", "4", "5"]]
+
+
+def test_a_picture_of_several_says_what_is_wrong_with_each(monkeypatch, live_dispatcher):
+    notes = {"2": "not found", "3": "in iCloud"}
+    with FakeCapabilityHost(lambda _request: {**ok_run("", preview=jpeg(1512, 600)), "previewNotes": notes}) as fake:
+        fake.install(monkeypatch)
+        assert answer(call(live_dispatcher, "photoctl_preview", {"asset_ids": ["1", "2", "3"]})) == {
+            "rows": [["1", "2", "3"]], "notes": notes,
+        }
+
+
+def test_a_caller_can_still_refuse_downloads(monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(preview_host(preview=jpeg(756, 567))) as fake:
+        fake.install(monkeypatch)
+        for arguments in ({"asset_id": "42"}, {"asset_ids": ["1", "2"]}):
+            for choice in ({}, {"icloud": True}, {"icloud": False}):
+                assert call(live_dispatcher, "photoctl_preview", {**arguments, **choice})["isError"] is False
+        asked = ["--icloud" in request["argv"] for request in fake.requests if "--images" in request["argv"]]
+    assert asked == [True, True, False] * 2
+
+
+def test_a_zoomed_preview_says_it_is_a_part(monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(preview_host(preview=jpeg(756, 567))) as fake:
+        fake.install(monkeypatch)
+        assert answer(call(live_dispatcher, "photoctl_preview", {"asset_id": "42", "zoomX": 0.5}))["zoomed"] is True
+
+
+def test_a_few_photos_are_drawn_large_enough_to_compare(monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(lambda _request: ok_run("", preview=jpeg(1512, 600))) as fake:
+        fake.install(monkeypatch)
+        for ids in (["1", "2"], ["1", "2", "3"]):
+            assert answer(call(live_dispatcher, "photoctl_preview", {"asset_ids": ids})) == {"rows": [ids]}
+        call(live_dispatcher, "photoctl_preview", {"asset_ids": ["1", "2", "3", "4"], "width": 1400})
+        assert [request["argv"][3] for request in fake.requests] == ["1512", "2048", "2048"]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"asset_id": "1", "asset_ids": ["2"]}, {"asset_ids": ["1", "2"], "zoomX": 0.5}])
+def test_a_preview_of_one_or_of_several_not_both(arguments, monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(lambda _request: pytest.fail("the host must not be asked")) as fake:
+        fake.install(monkeypatch)
+        result = call(live_dispatcher, "photoctl_preview", arguments)
+    assert result["isError"] is True
+    assert answer(result)["code"] == "invalid_argument"
+
+
+def test_the_sheet_is_laid_out_as_the_host_draws_it(repo_root):
+    source = (repo_root / "native/Sources/PhotoCTLKit/ContactSheet.swift").read_text()
+    assert f"static let columns = {SHEET_COLUMNS}\n" in source
+    assert f"static let maxPhotos = {MAX_SHEET_PHOTOS}\n" in source
 
 
 def test_a_video_preview_says_it_is_a_frame(monkeypatch, live_dispatcher):
     with FakeCapabilityHost(preview_host(preview=jpeg(640, 360), media_type="video")) as fake:
         fake.install(monkeypatch)
         result = call(live_dispatcher, "photoctl_preview", {"asset_id": "42"})
-    assert result["structuredContent"]["result"]["kind"] == "videoFrame"
+    assert answer(result)["kind"] == "videoFrame"
 
 
-def test_an_asset_only_in_icloud_says_why_and_how_instead_of_downloading(monkeypatch, live_dispatcher):
-    reason = {"code": "preview_unavailable", "message": "The original is in iCloud, not on this Mac. Use --icloud to download it."}
+def test_a_preview_may_fetch_what_it_needs_and_says_why_when_it_cannot(monkeypatch, live_dispatcher):
+    reason = {"code": "preview_unavailable", "message": "Photos could not reach iCloud to download the original."}
     with FakeCapabilityHost(preview_host(preview_error=reason)) as fake:
         fake.install(monkeypatch)
         result = call(live_dispatcher, "photoctl_preview", {"asset_id": "42"})
         asked = [request["argv"] for request in fake.requests]
     assert result["isError"] is True
     assert [block["type"] for block in result["content"]] == ["text"]
-    facts = result["structuredContent"]["result"]
+    facts = answer(result)
     assert facts["available"] is False
-    assert facts["retryWith"] == {"icloud": True}
-    assert "Ask the user" in facts["note"]
-    assert all("--icloud" not in argv for argv in asked)
+    assert "could not reach iCloud" in facts["message"]
+    assert "--icloud" in asked[-1]
 
 
 # --- a cursor page that does not fit ------------------------------------------------
@@ -128,7 +188,7 @@ def test_an_oversized_cursor_page_is_asked_for_again_not_cut(monkeypatch, live_d
     parser = build_parser()
 
     def row(index):
-        return {"id": index, "localIdentifier": "x" * 400, "creationDate": "2026-09-25T10:00:00+02:00"}
+        return {"id": index, "caption": "x" * 400, "creationDate": "2026-09-25T10:00:00+02:00"}
 
     def handler(request):
         limit = parser.parse_args(request["argv"]).limit
@@ -144,12 +204,20 @@ def test_an_oversized_cursor_page_is_asked_for_again_not_cut(monkeypatch, live_d
         fake.install(monkeypatch)
         result = call(live_dispatcher, "photoctl_recent", {"limit": 500})
         limits = [parser.parse_args(request["argv"]).limit for request in fake.requests]
-    page = result["structuredContent"]["result"]
+    page = answer(result)
     assert limits[0] == 500
     assert len(limits) == 2 and limits[1] < 500
     assert page["nextCursor"] == f"after-{limits[1]}"
     assert len(page["items"]) == limits[1]
     assert "truncated" not in page
+
+
+def test_a_search_can_leave_out_edited_photos(monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(lambda _request: ok_run('{"items": [], "count": 0, "coverage": {"complete": true}}')) as fake:
+        fake.install(monkeypatch)
+        call(live_dispatcher, "photoctl_search", {"unedited": True})
+        call(live_dispatcher, "photoctl_search", {"unedited": False})
+    assert ["--unedited" in request["argv"] for request in fake.requests] == [True, False]
 
 
 def test_a_shorter_page_that_is_still_too_big_is_asked_for_again(monkeypatch, live_dispatcher):
@@ -172,9 +240,10 @@ def test_a_shorter_page_that_is_still_too_big_is_asked_for_again(monkeypatch, li
     with FakeCapabilityHost(handler) as fake:
         fake.install(monkeypatch)
         for size in range(500, 600, 4):
-            page = call(live_dispatcher, "photoctl_search", {"limit": 500})["structuredContent"]["result"]
+            page = answer(call(live_dispatcher, "photoctl_search", {"limit": 500}))
             assert "truncated" not in page, f"cut with rows of {size} characters"
             assert page["nextCursor"].endswith(f"-{len(page['items'])}")
+            assert str(len(page["items"])) in page["note"]
 
 
 def test_a_host_that_ignores_the_limit_is_not_asked_forever(monkeypatch, live_dispatcher):
@@ -189,9 +258,9 @@ def test_a_host_that_ignores_the_limit_is_not_asked_forever(monkeypatch, live_di
 
     with FakeCapabilityHost(handler) as fake:
         fake.install(monkeypatch)
-        payload = call(live_dispatcher, "photoctl_search", {"limit": 500})["structuredContent"]
+        page = answer(call(live_dispatcher, "photoctl_search", {"limit": 500}))
     # The cut page is still marked as cut, and carries no cursor that skips rows.
-    assert payload["truncated"] and "nextCursor" not in payload["result"]
+    assert page["truncated"] and "nextCursor" not in page
 
 
 @pytest.mark.parametrize("limits", [["--limit", "100", "--limit", "500"],
@@ -213,9 +282,8 @@ def test_repeated_limits_do_not_defeat_cursor_page_recovery(monkeypatch, live_di
         result = call(live_dispatcher, "photoctl_run", {
             "args": ["recent", "--cursor", "start", *limits],
         })
-    payload = result["structuredContent"]
-    page = payload["result"]
-    assert not payload["truncated"]
+    page = answer(result)
+    assert "truncated" not in page
     assert page["nextCursor"] == f"after-{len(page['items'])}"
 
 
@@ -253,6 +321,7 @@ def test_an_asset_preview_resource_is_a_blob(monkeypatch, live_dispatcher):
     with FakeCapabilityHost(preview_host(preview=image)) as fake:
         fake.install(monkeypatch)
         contents = rpc(live_dispatcher, "resources/read", {"uri": "photoctl://asset/42/preview"})["result"]["contents"]
+        assert all("--icloud" not in request["argv"] for request in fake.requests)
     assert contents[0]["mimeType"] == "image/jpeg"
     assert base64.b64decode(contents[0]["blob"]) == image
 
@@ -364,7 +433,7 @@ def test_a_missing_asset_is_not_found_not_a_sick_host(monkeypatch, live_dispatch
         fake.install(monkeypatch)
         result = call(live_dispatcher, "photoctl_preview", {"asset_id": "999"})
         reply = rpc(live_dispatcher, "resources/read", {"uri": "photoctl://asset/999/preview"})
-    assert result["structuredContent"]["result"]["code"] == "not_found"
+    assert answer(result)["code"] == "not_found"
     assert reply["error"]["code"] == RESOURCE_NOT_FOUND
 
 

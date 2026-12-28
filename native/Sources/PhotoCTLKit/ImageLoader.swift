@@ -13,11 +13,12 @@ enum ImageLoader {
         for asset: PHAsset,
         maxPixelSize: Int,
         allowNetwork: Bool,
-        wait: TimeInterval
+        wait: TimeInterval,
+        fast: Bool = false
     ) throws -> CGImage? {
         let options = PHImageRequestOptions()
         options.version = .current
-        options.deliveryMode = .highQualityFormat
+        options.deliveryMode = fast ? .fastFormat : .highQualityFormat
         options.resizeMode = .exact
         options.isNetworkAccessAllowed = allowNetwork
         options.isSynchronous = false
@@ -35,7 +36,7 @@ enum ImageLoader {
             contentMode: .aspectFit,
             options: options
         ) { result, info in
-            if let degraded = info?[PHImageResultIsDegradedKey] as? Bool, degraded {
+            if !fast, let degraded = info?[PHImageResultIsDegradedKey] as? Bool, degraded {
                 return
             }
             lock.lock()

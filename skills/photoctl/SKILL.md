@@ -59,8 +59,12 @@ installation is already part of the authorized task.
   `export` writes new files and refuses to replace existing ones. The CLI's
   `preview` saves a derived JPEG and can replace its output file; prefer
   the MCP preview tool to inspect an image without saving a destination.
-- iCloud downloads require `--icloud` or `icloud: true`. Ask before
-  enabling downloads unless the user has already authorized them.
+- In the CLI, iCloud downloads require `--icloud`. Ask before enabling them
+  unless the user has already authorized them. The MCP tools `photoctl_preview`
+  and `photoctl_export` fetch what they need by themselves. `photoctl_match` and
+  `photoctl_duplicates` with `verify` take `icloud: true`, and there you ask first.
+  An MCP search of what images show reads only what is on this Mac, unless the
+  user ran `photoctl mcp icloud-default on`.
   `resources` says whether each file is on this Mac (`locallyAvailable`)
   or only stored in iCloud (`inCloud` without it).
 - `--images` is for a human terminal, not an agent. Do not combine it with
@@ -76,25 +80,30 @@ installation is already part of the authorized task.
 | Task | CLI | MCP tool |
 | --- | --- | --- |
 | Health | `doctor --for-agent` | `photoctl_doctor` |
-| Features and OS support | `capabilities` | `photoctl_capabilities` |
+| Features and OS support | `capabilities` | `photoctl_run` |
 | Albums | `albums` | `photoctl_albums` |
-| Folders and their children | `folders [ID or title]` | `photoctl_folders` |
-| Browse | `recent --cursor start` | `photoctl_recent` |
+| Folders and their children | `folders [ID or title]` | `photoctl_run` |
+| Browse | `recent --cursor start` | `photoctl_search` without filters |
 | Search | `search TEXT --cursor start` | `photoctl_search` |
-| Asset summary | `show ID` | `photoctl_show` |
-| Full asset record | `info ID` | `photoctl_info` |
+| Asset summary | `show ID` | `photoctl_lookup` |
+| Full asset record | `info ID` | `photoctl_lookup` |
 | Up to 50 asset records | `lookup ID...` | `photoctl_lookup` |
 | Preview | `preview ID --out FILE.jpg` | `photoctl_preview` |
-| Resource metadata | `resources ID` | `photoctl_resources` |
-| List favorites | `favorites --cursor start` | `photoctl_favorites` |
+| Resource metadata | `resources ID` | `photoctl_lookup` |
+| List favorites | `favorites --cursor start` | `photoctl_search` with `favorites: true` |
 | Current Photos selection | `selection` | `photoctl_selection` |
 | Duplicate candidates | `duplicates --verify` | `photoctl_duplicates` |
 | Is this file in the library? | `match FILE` | `photoctl_match` |
 | Copy resources to files | `export ID --out DIR --resource all` | `photoctl_export` |
-| Counts | `stats` | `photoctl_stats` |
+| Counts | `stats` | `photoctl_run` |
 
 Prefix CLI examples with the resolved absolute path and append `--json`.
-`photoctl_preview` returns an image block (width 64–2048, default 1024).
+`photoctl_preview` returns an image block (width 64–2048, default 756).
+To choose between photos, pass up to 24 `asset_ids` for one picture with the
+id under each; in the CLI, `preview ID... --out FILE.jpg`.
+Judge light, color, and crop on the whole photo at the default width. Pass
+`zoomX` and `zoomY` to see one part at full resolution, only to check focus, a
+face, noise, or sharpening.
 CLI previews accept `--image-width` 1–2048, default 2048. Videos return a
 still frame. `photoctl_export` requires an absolute `destination` on the
 server's Mac, including when called remotely, inside a folder the user
@@ -121,8 +130,8 @@ inside an allowed export folder.
 `recent`, `search`, and `favorites` accept type, subtype, sort, limit
 (1–500, default 25), and paging. `recent` and `search` also filter by
 favorite: `--favorite` or `--no-favorite`, MCP `favorites: true` or
-`false`. The CLI also accepts `--hidden`,
-`--local` (shown without a download), and `--in-cloud` (stored in iCloud,
+`false`. All three take `--unedited`, MCP `unedited: true`, for what nobody
+has edited. The CLI also accepts `--hidden`, `--local` (shown without a download), and `--in-cloud` (stored in iCloud,
 possibly on this Mac too); the MCP tools do not. Dates apply to `recent`
 and `search`, not `favorites`.
 `duplicates` has separate type, date, album, verification, and paging
@@ -193,10 +202,15 @@ Only duplicate groups marked `exact` have verified identical original bytes.
 Export reports each requested resource separately. Successful files remain
 if a later resource fails; failed transfers remove their temporary files.
 
-MCP `structuredContent` includes `tool`, `exitCode`, `succeeded`, `result`,
-`stdout` (non-JSON only), `stderr`, `durationSeconds`, and `truncated`.
-Arrays become `result.items` with `count`; other objects keep their keys.
-Preview image bytes are a separate MCP content block, not repeated in JSON.
+MCP answers with one block of JSON text. It leaves out fields that are empty,
+false, or the usual value, and the Photos identifiers of a row that has an `id`;
+a list also leaves out pixel sizes and unused dates. `photoctl_lookup` gives the
+whole record and `photoctl_run` everything the command printed. Arrays become
+`items` with `count`; other objects keep their keys. An image is a separate block.
+
+Eight older tools are no longer listed and still work: `photoctl_recent`,
+`photoctl_favorites`, `photoctl_show`, `photoctl_info`, `photoctl_resources`,
+`photoctl_folders`, `photoctl_stats`, and `photoctl_capabilities`.
 
 A cursor page exceeding the 48,000-byte row budget is fetched again at a
 smaller limit so its continuation skips no rows. Offset results keep whole

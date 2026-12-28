@@ -1,4 +1,4 @@
-"""JSON Schema helpers for tool arguments and the result envelope."""
+"""JSON Schema helpers for tool arguments."""
 
 from __future__ import annotations
 
@@ -8,29 +8,6 @@ from typing import Any
 
 from .jsonrpc import INVALID_PARAMS, JsonRpcError
 
-TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["tool", "exitCode", "succeeded", "result", "stdout", "stderr", "durationSeconds", "truncated"],
-    "properties": {
-        "tool": {"type": "string"},
-        "exitCode": {"type": "integer"},
-        "succeeded": {"type": "boolean"},
-        "result": {
-            "description": (
-                "The parsed `photoctl --json` output. A list command returns its rows as items "
-                "with a count. A paged one adds nextCursor (pass it back as cursor) and coverage "
-                "(how far it read; complete is true only at the end). When rows do not fit, the "
-                "payload keeps whole rows and adds returned, truncated: true, and a note."
-            )
-        },
-        "stdout": {"type": "string"},
-        "stderr": {"type": "string"},
-        "durationSeconds": {"type": "number"},
-        "truncated": {"type": "boolean"},
-    },
-}
-
 
 def object_schema(properties: dict[str, Any], *, required: list[str] | None = None) -> dict[str, Any]:
     schema: dict[str, Any] = {"type": "object", "properties": properties, "additionalProperties": False}
@@ -39,8 +16,12 @@ def object_schema(properties: dict[str, Any], *, required: list[str] | None = No
     return schema
 
 
-def string_prop(description: str, *, max_length: int | None = None, enum: list[str] | None = None) -> dict[str, Any]:
-    prop: dict[str, Any] = {"type": "string", "description": description}
+def _prop(kind: str, description: str) -> dict[str, Any]:
+    return {"type": kind, "description": description} if description else {"type": kind}
+
+
+def string_prop(description: str = "", *, max_length: int | None = None, enum: list[str] | None = None) -> dict[str, Any]:
+    prop = _prop("string", description)
     if max_length is not None:
         prop["maxLength"] = max_length
     if enum is not None:
@@ -59,23 +40,42 @@ def integer_prop(
     return prop
 
 
-def boolean_prop(description: str) -> dict[str, Any]:
-    return {"type": "boolean", "description": description}
+def boolean_prop(description: str = "") -> dict[str, Any]:
+    return _prop("boolean", description)
 
 
 def array_prop(
-    description: str,
+    description: str = "",
     *,
     items: dict[str, Any] | None = None,
     min_items: int | None = None,
     max_items: int | None = None,
 ) -> dict[str, Any]:
-    prop: dict[str, Any] = {"type": "array", "description": description, "items": items or {"type": "string"}}
+    prop = _prop("array", description) | {"items": items or {"type": "string"}}
     if min_items is not None:
         prop["minItems"] = min_items
     if max_items is not None:
         prop["maxItems"] = max_items
     return prop
+
+
+#: Checked on every call, and named in the error when one is broken. Telling an
+#: agent beforehand costs it context in every conversation.
+_CHECKED_ONLY = {"additionalProperties", "maxLength", "minItems", "maxItems", "minimum", "maximum"}
+
+
+def shown(schema: dict[str, Any]) -> dict[str, Any]:
+    """A schema as `tools/list` shows it: what an agent needs to write a call.
+
+    Deprecated arguments still work and are not shown.
+    """
+
+    brief = {key: value for key, value in schema.items() if key not in _CHECKED_ONLY}
+    if "properties" in brief:
+        brief["properties"] = {name: shown(prop) for name, prop in brief["properties"].items() if not prop.get("deprecated")}
+    if isinstance(brief.get("items"), dict):
+        brief["items"] = shown(brief["items"])
+    return brief
 
 
 def validate_arguments(schema: dict[str, Any], arguments: Any) -> dict[str, Any]:

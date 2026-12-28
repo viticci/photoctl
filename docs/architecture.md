@@ -116,7 +116,8 @@ runs on the Mac and does not read Photos' private content index. Each
 page processes at most 100 images. Unreadable images count in
 `coverage.unreadable`, or in the stderr notice of a search without a
 cursor; they are not negative matches. Network downloads require
-`--icloud`.
+`--icloud`, or over MCP `photoctl mcp icloud-default on`. A preview of several
+photos also uses Vision, to find small faces and photos that look alike.
 
 ## Identifiers
 

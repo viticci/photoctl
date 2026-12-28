@@ -65,7 +65,7 @@ def test_the_host_never_sees_the_clients_own_flags(sent):
 
 
 def test_image_flags_are_forwarded_for_the_host_to_honour(sent):
-    argv = ["show", "1", "--images", "--image-width", "512", "--icloud"]
+    argv = ["show", "1", "--images", "--image-width", "512", "--zoom", "0.5,0.3", "--icloud"]
     assert forwarded(argv, sent) == argv
 
 
@@ -130,6 +130,10 @@ def test_a_number_at_the_edge_of_its_range_is_accepted(argv, sent):
         ["show", "1", "--image-width", "0"],
         ["show", "1", "--image-width", "2049"],
         ["show", "1", "--image-width", "wide"],
+        ["show", "1", "--zoom", "0.5"],
+        ["show", "1", "--zoom", "0.5,1.1"],
+        ["show", "1", "--zoom", "-0.1,0.5"],
+        ["show", "1", "--zoom", "nan,0.5"],
     ],
 )
 def test_a_number_outside_its_range_is_refused(argv, sent, capsys):

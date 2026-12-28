@@ -16,10 +16,10 @@ never by Terminal, Python, or an AI app:
 
 | Feature | CLI | MCP | Needs | Notes |
 | --- | --- | --- | --- | --- |
-| Albums, folders, counts | `albums`, `folders`, `stats` | `photoctl_albums`, `photoctl_folders`, `photoctl_stats` | Photos | |
-| One asset | `show`, `info`, `resources` | `photoctl_show`, `photoctl_info`, `photoctl_resources` | Photos | `info` lists fields this Mac cannot read in `unsupported` |
+| Albums, folders, counts | `albums`, `folders`, `stats` | `photoctl_albums`, `photoctl_run` | Photos | |
+| One asset | `show`, `info`, `resources` | `photoctl_lookup` | Photos | `info` lists fields this Mac cannot read in `unsupported` |
 | Several assets at once | `lookup` | `photoctl_lookup` | Photos | Up to 50, in input order, duplicates marked |
-| Browse and search | `recent`, `search`, `favorites` | `photoctl_recent`, `photoctl_search`, `photoctl_favorites` | Photos | |
+| Browse and search | `recent`, `search`, `favorites` | `photoctl_search` | Photos | |
 | Page through all matches | `--cursor` | `cursor` (the default) | Photos | Pages to the end of the library |
 | See an asset | `preview` (a file) | `photoctl_preview` (an image block) | Photos | A derived JPEG, never the original |
 | Copy files out | `export` | `photoctl_export` | Photos | New files only; see below |
@@ -36,8 +36,9 @@ never by Terminal, Python, or an AI app:
 folders you allowed with `photoctl mcp export-folders` over MCP. The client
 creates each file and hands the host the open file, so the host needs
 no folder access; nothing is ever replaced and the library never
-changes. iCloud downloads, for `export`, `preview`, `duplicates
---verify`, `match`, and Vision, happen only with `--icloud` / `icloud: true`.
+changes. In Terminal, iCloud downloads happen only with `--icloud`. Over MCP,
+`photoctl_export` and `photoctl_preview` download what they need, `photoctl_match` and
+`photoctl_duplicates` need `icloud: true`, and Vision needs `photoctl mcp icloud-default on`.
 
 ## Metadata
 
@@ -60,7 +61,7 @@ is missing on an older Mac, the command that needs it fails with
 Vision is not Photos' own index. It reads the image at up to 1,600
 pixels, at most 100 images per call, and counts images it could not
 read in `coverage.unreadable` (or in the stderr notice, without a cursor). With optimized storage, some images may lack a local copy large enough
-for Vision. Those images require `--icloud`.
+for Vision. Those images require `--icloud`, or `photoctl mcp icloud-default on` over MCP.
 
 ## Not available
 

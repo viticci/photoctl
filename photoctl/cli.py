@@ -17,9 +17,12 @@ from .commands import (
     ASSET_ID_HELP,
     DEFAULT_IMAGE_WIDTH,
     JSONArgumentParser,
+    MAX_SHEET_PHOTOS,
     PhotoCTLCommandError,
+    ZOOM_HELP,
     add_hosted_subparsers,
     normalize_negative_values,
+    zoom_type,
 )
 from .doctor import run_capabilities, run_doctor
 from .exit_codes import exit_code_for
@@ -67,10 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     preview = local(
         "preview",
-        "Save a JPEG preview of one asset",
-        epilog="example:\n  photoctl preview 42 --out ~/Desktop/42.jpeg --image-width 1024",
+        "Save a JPEG preview of one asset, or of several in one picture",
+        epilog="example:\n  photoctl preview 42 --out ~/Desktop/42.jpeg --image-width 1024\n  photoctl preview 42 43 44 --out ~/Desktop/sheet.jpeg",
     )
-    preview.add_argument("id", help=ASSET_ID_HELP)
+    preview.add_argument("ids", nargs="+", metavar="id", help=f"{ASSET_ID_HELP}. Up to {MAX_SHEET_PHOTOS} make one picture with the id under each")
     preview.add_argument("--out", required=True, dest="out", metavar="FILE", help="Where to write the JPEG; an existing file is replaced")
     preview.add_argument("--icloud", action="store_true", help="Allow downloading from iCloud")
     preview.add_argument(
@@ -81,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PIXELS",
         help=f"Longest side of the preview (1-{DEFAULT_IMAGE_WIDTH}, default {DEFAULT_IMAGE_WIDTH})",
     )
+    preview.add_argument("--zoom", type=zoom_type, metavar="X,Y", help=ZOOM_HELP)
     _output_flags(preview)
 
     export = local(
@@ -242,7 +246,7 @@ def _print_splash(*, json_mode: bool = False, no_color: bool = False) -> int:
 
 
 def _preview(args: argparse.Namespace, *, json_mode: bool) -> int:
-    from .broker import HostedBrokerError, request_preview
+    from .broker import HostedBrokerError, request_preview, request_sheet
 
     # `--image-width 0` used to read as "not given": `0 or 2048` is 2048,
     # so a zero width silently produced a full-width preview instead of
@@ -259,12 +263,21 @@ def _preview(args: argparse.Namespace, *, json_mode: bool) -> int:
     if os.path.isdir(dest):
         emit_error(code="invalid_argument", message="--out must be a file path, not a directory.")
         return 2
+    ids = [str(item) for item in args.ids]
+    problem = None
+    if len(ids) > MAX_SHEET_PHOTOS:
+        problem = f"preview takes at most {MAX_SHEET_PHOTOS} ids."
+    elif len(ids) > 1 and args.zoom:
+        problem = "--zoom needs a single id."
+    if problem:
+        emit_error(code="invalid_argument", message=problem)
+        return 2
     try:
-        data = request_preview(
-            str(args.id),
-            width=width,
-            icloud=bool(getattr(args, "icloud", False)),
-        )
+        icloud, about = bool(getattr(args, "icloud", False)), {}
+        if len(ids) > 1:
+            data, about = request_sheet(ids, width=width, icloud=icloud)
+        else:
+            data = request_preview(ids[0], width=width, zoom=args.zoom, icloud=icloud)
     except HostedBrokerError as error:
         emit_error(code=error.code, message=error.message)
         return exit_code_for(error.code)
@@ -278,14 +291,17 @@ def _preview(args: argparse.Namespace, *, json_mode: bool) -> int:
         emit_error(code="preview_unavailable", message=str(error))
         return 1
     payload = {
-        "id": str(args.id),
+        **({"ids": ids} if len(ids) > 1 else {"id": ids[0]}),
         "path": str(dest.resolve()),
         "bytes": dest.stat().st_size,
         "contentType": "image/jpeg",
+        **about,
     }
     if json_mode:
         emit_json(payload)
     else:
+        for item, note in about.get("notes", {}).items():
+            print(f"{item}: {note}", file=sys.stderr)
         print(payload["path"])
     return 0
 

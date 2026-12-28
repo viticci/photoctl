@@ -112,6 +112,12 @@ def register_mcp_command(sub: argparse._SubParsersAction) -> argparse.ArgumentPa
                          metavar="ACTION", help="list (default), add, or remove")
     folders.add_argument("folder", nargs="?", metavar="FOLDER", help="The folder to add or remove")
 
+    raw = action("raw-default", "Whether photoctl_search looks for RAW photos when no subtype is given")
+    raw.add_argument("state", nargs="?", choices=("on", "off"), help="on or off (default); without it, show which")
+
+    icloud = action("icloud-default", "Whether a search of what images show downloads those that are only in iCloud")
+    icloud.add_argument("state", nargs="?", choices=("on", "off"), help="on or off (default); without it, show which")
+
     action("tools", "List the MCP tools")
     action("doctor", "Show the launcher, the tools, and the connections")
 
@@ -174,7 +180,11 @@ def _dispatch(args: argparse.Namespace, *, json_mode: bool) -> int:
         return run_tools(json_mode)
     if action == "export-folders":
         return run_export_folders(args, json_mode)
-    print("Unknown mcp action. Use serve, install, uninstall, status, config, doctor, token, export-folders, or tools.", file=sys.stderr)
+    if action == "raw-default":
+        return run_raw_default(args, json_mode)
+    if action == "icloud-default":
+        return run_icloud_default(args, json_mode)
+    print("Unknown mcp action. Use serve, install, uninstall, status, config, doctor, token, export-folders, raw-default, icloud-default, or tools.", file=sys.stderr)
     return 2
 
 
@@ -456,12 +466,43 @@ def run_export_folders(args: argparse.Namespace, json_mode: bool) -> int:
     return 0
 
 
-def run_tools(json_mode: bool) -> int:
-    from .catalog import TOOLS
+def run_raw_default(args: argparse.Namespace, json_mode: bool) -> int:
+    from .. import preferences
 
+    if args.state:
+        preferences.set_raw_by_default(args.state == "on")
+    on = preferences.raw_by_default()
     if json_mode:
-        emit_json({"server": SERVER_NAME, "title": SERVER_TITLE, "tools": [tool.descriptor() for tool in TOOLS]})
+        emit_json({"ok": True, "rawDefault": on})
     else:
-        for tool in TOOLS:
+        print("photoctl_search looks for RAW photos unless a call names another subtype." if on else "photoctl_search looks for every kind of photo.")
+    return 0
+
+
+def run_icloud_default(args: argparse.Namespace, json_mode: bool) -> int:
+    from .. import preferences
+
+    if args.state:
+        preferences.set_icloud_by_default(args.state == "on")
+    on = preferences.icloud_by_default()
+    if json_mode:
+        emit_json({"ok": True, "icloudDefault": on})
+    else:
+        print(
+            "photoctl_search downloads images from iCloud to read what they show, up to 100 a page."
+            if on
+            else "photoctl_search reads what images show only from what is on this Mac."
+        )
+    return 0
+
+
+def run_tools(json_mode: bool) -> int:
+    from . import catalog
+
+    tools = [tool for tool in catalog.TOOLS if tool.listed]
+    if json_mode:
+        emit_json({"server": SERVER_NAME, "title": SERVER_TITLE, "tools": [tool.descriptor() for tool in tools]})
+    else:
+        for tool in tools:
             print(f"{tool.name}\t{tool.title}")
     return 0

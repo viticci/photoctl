@@ -12,6 +12,7 @@ import pytest
 from photoctl import preferences
 from photoctl.cli import build_parser, main
 from photoctl.commands import normalize_negative_values
+from photoctl.mcp.lean import result_text
 from photoctl.mcp.catalog import MCP_TOOL_NAMES, TOOLS, TOOLS_BY_NAME, argv_for
 from photoctl.mcp.executor import _force_json
 
@@ -107,6 +108,7 @@ SAMPLE = {
     "keyword": "travel",
     "text_in_image": "invoice",
     "label": "dog",
+    "unedited": True,
     "icloud": True,
     "asset_ids": ["42", "43"],
     "width": 512,
@@ -238,6 +240,7 @@ def test_export_needs_an_absolute_folder():
     assert argv_for("photoctl_export", {"asset_id": "42", "destination": "/tmp/x"}) == [
         "export",
         f"--out={os.path.realpath('/tmp/x')}",
+        "--icloud",
         "--",
         "42",
     ]
@@ -274,6 +277,66 @@ def test_export_folders_are_changed_by_the_user_not_by_a_tool(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["folders"] == [os.path.realpath(target)]
     with pytest.raises(ValueError, match="refuses"):
         argv_for("photoctl_run", {"args": ["mcp", "export-folders", "add", "/"]})
+
+
+def test_raw_is_the_default_subtype_only_when_the_user_says_so(capsys):
+    def subtype(**arguments):
+        argv = argv_for("photoctl_search", arguments)
+        return argv[argv.index("--subtype") + 1] if "--subtype" in argv else None
+
+    def told():
+        return TOOLS_BY_NAME["photoctl_search"].descriptor()["inputSchema"]["properties"]["subtype"].get("default")
+
+    assert subtype() is told() is None
+    assert main(["mcp", "raw-default", "on"]) == 0
+    assert "RAW" in capsys.readouterr().out
+    assert subtype() == subtype(type="photo") == told() == "raw"
+    page = {"tool": "photoctl_search", "succeeded": True, "result": {"items": []}, "stderr": "", "stdout": ""}
+    assert "set by the user" in json.loads(result_text(page, {}))["filter"]
+    # An app that fills in the default it was shown is told as well.
+    assert "set by the user" in json.loads(result_text(page, {"subtype": "raw"}))["filter"]
+    assert "filter" not in json.loads(result_text(page, {"subtype": "any"}))
+    assert subtype(subtype="screenshot") == "screenshot"
+    assert subtype(subtype="any") is subtype(type="video") is None
+    with pytest.raises(ValueError, match="refuses"):
+        argv_for("photoctl_run", {"args": ["mcp", "raw-default", "off"]})
+    assert main(["mcp", "raw-default", "off", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["rawDefault"] is False
+    assert subtype() is None
+    assert "filter" not in json.loads(result_text(page, {}))
+
+
+def test_any_subtype_is_no_filter_in_every_list():
+    for tool in ("photoctl_search", "photoctl_recent", "photoctl_favorites"):
+        assert "--subtype" not in argv_for(tool, {"subtype": "any"})
+
+
+def test_only_the_user_lets_a_search_download_what_nobody_named(capsys):
+    def downloads(**arguments):
+        return "--icloud" in argv_for("photoctl_search", arguments)
+
+    assert not downloads(text_in_image="invoice") and not downloads(label="dog")
+    assert downloads(label="dog", icloud=True)
+    with pytest.raises(ValueError, match="refuses"):
+        argv_for("photoctl_run", {"args": ["mcp", "icloud-default", "on"]})
+    assert main(["mcp", "icloud-default", "on"]) == 0
+    assert "downloads images from iCloud" in capsys.readouterr().out
+    assert downloads(text_in_image="invoice") and downloads(label="dog")
+    assert not downloads(label="dog", icloud=False)
+    assert not downloads(query="beach")  # reads no image
+    assert main(["mcp", "icloud-default", "off", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["icloudDefault"] is False
+    assert not downloads(label="dog")
+
+
+def test_icloud_still_works_and_is_not_shown():
+    for tool in ("photoctl_search", "photoctl_preview", "photoctl_export"):
+        spec = TOOLS_BY_NAME[tool]
+        assert "icloud" in spec.input_schema["properties"]
+        assert "icloud" not in spec.descriptor()["inputSchema"]["properties"]
+    export = {"asset_id": "42", "destination": "/tmp"}
+    assert "--icloud" in argv_for("photoctl_export", export)
+    assert "--icloud" not in argv_for("photoctl_export", {**export, "icloud": False})
 
 
 def test_favorites_false_means_only_the_rest():

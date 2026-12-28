@@ -20,6 +20,7 @@ public struct HostedInvocation: Sendable, Equatable {
     public var json: Bool
     public var images: Bool
     public var imageWidth: Int
+    public var zoom: PreviewZoom?
     public var iCloud: Bool
 
     public static let defaultImageWidth = 2048
@@ -29,12 +30,14 @@ public struct HostedInvocation: Sendable, Equatable {
         json: Bool = false,
         images: Bool = false,
         imageWidth: Int = HostedInvocation.defaultImageWidth,
+        zoom: PreviewZoom? = nil,
         iCloud: Bool = false
     ) {
         self.command = command
         self.json = json
         self.images = images
         self.imageWidth = imageWidth
+        self.zoom = zoom
         self.iCloud = iCloud
     }
 
@@ -44,6 +47,7 @@ public struct HostedInvocation: Sendable, Equatable {
         var json = false
         var images = false
         var imageWidth = defaultImageWidth
+        var zoom: PreviewZoom?
         var iCloud = false
         var rest: [String] = []
         // Everything past the first `--` is the caller's own text: a
@@ -79,6 +83,10 @@ public struct HostedInvocation: Sendable, Equatable {
                 guard index + 1 < scanned.count else { throw PhotoCTLError.missingArgument("--image-width") }
                 index += 1
                 imageWidth = try parseImageWidth(scanned[index])
+            case "--zoom":
+                guard index + 1 < scanned.count else { throw PhotoCTLError.missingArgument("--zoom") }
+                index += 1
+                zoom = try PreviewZoom.parse(scanned[index])
             case "--image-mode":
                 // The client's renderer reads this; the host only skips it.
                 guard index + 1 < scanned.count else { throw PhotoCTLError.missingArgument("--image-mode") }
@@ -112,13 +120,14 @@ public struct HostedInvocation: Sendable, Equatable {
             json: json,
             images: images,
             imageWidth: imageWidth,
+            zoom: zoom,
             iCloud: iCloud
         )
     }
 
     /// Every flag, on any hosted command, that takes a value.
     static let valueFlagNames: Set<String> = [
-        "--format", "--image-width", "--image-mode",
+        "--format", "--image-width", "--image-mode", "--zoom",
         "--kind", "--type", "--limit", "--offset", "--since", "--until", "--days",
         "--album", "--album-id", "--near", "--radius", "--radius-km", "--subtype", "--sort",
         "--id", "--folder-id", "--name", "--folder",
@@ -311,7 +320,7 @@ public struct HostedInvocation: Sendable, Equatable {
         }
         let bareFlags: Set<String> = [
             "--favorite", "--favorites", "--no-favorite", "--no-favorites",
-            "--hidden", "--include-hidden", "--in-cloud", "--local",
+            "--hidden", "--include-hidden", "--in-cloud", "--local", "--unedited",
         ]
         // Keyed by what a flag sets, the last value winning, the way the
         // query itself is built: `--sort modified --sort date` must not
@@ -486,6 +495,8 @@ public struct HostedInvocation: Sendable, Equatable {
             query.asset.availability = .cloud
         case "--local":
             query.asset.availability = .local
+        case "--unedited":
+            query.asset.unedited = true
         default:
             throw PhotoCTLError.unexpectedArgument(name)
         }

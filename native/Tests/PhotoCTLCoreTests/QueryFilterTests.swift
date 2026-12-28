@@ -15,6 +15,21 @@ struct QueryFilterTests {
         #expect(!AssetFilter.matches(beach, query: query))
     }
 
+    @Test func uneditedLeavesOutWhatWasEdited() throws {
+        guard case .search(let query) = try HostedInvocation.parse(["search", "--unedited", "--cursor", "start"]).command else {
+            Issue.record("not a search")
+            return
+        }
+        var edited = beach
+        edited.row.hasAdjustments = true
+        #expect(AssetFilter.matches(beach, query: query.asset))
+        #expect(!AssetFilter.matches(edited, query: query.asset))
+        // Tested after the fetch, so the walk must read past what it leaves out.
+        #expect(AssetFilter.matchesPredicate(edited, query: query.asset))
+        #expect(query.asset.usesPostFetchFilter)
+        #expect(!query.fingerprint.isEmpty)
+    }
+
     @Test func hiddenIsExcludedUnlessRequested() {
         var hidden = beach
         hidden.row.hidden = true

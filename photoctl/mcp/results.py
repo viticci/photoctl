@@ -14,6 +14,7 @@ Never hand back a clipped JSON string as the only copy of the data.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from ..commands import MAX_OFFSET
@@ -29,8 +30,12 @@ def envelope(
     duration_seconds: float,
     offset: int | None = None,
     max_offset: int = MAX_OFFSET,
+    sent: Callable[[Any], Any] = lambda value: value,
 ) -> dict[str, Any]:
     """Build one tool result.
+
+    `sent` gives the form of the result an agent is sent, which is what has
+    to fit. The envelope keeps the whole of each row.
 
     `offset` is the row this call started at, for the verbs that page
     with `--offset`, and `max_offset` the largest offset that verb takes.
@@ -45,7 +50,7 @@ def envelope(
     if parsed is None:
         text, truncated = clip(stdout, RESULT_BYTE_LIMIT)
     else:
-        result, truncated = _structured(wrap_list(parsed), offset=offset, max_offset=max_offset)
+        result, truncated = _structured(wrap_list(parsed), offset=offset, max_offset=max_offset, sent=sent)
     stderr, stderr_truncated = clip(stderr, STDERR_BYTE_LIMIT)
     return {
         "tool": tool,
@@ -59,21 +64,19 @@ def envelope(
     }
 
 
-def text_content(structured: dict[str, Any]) -> str:
-    return json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
-
-
-def _structured(parsed: Any, *, offset: int | None, max_offset: int) -> tuple[Any, bool]:
+def _structured(
+    parsed: Any, *, offset: int | None, max_offset: int, sent: Callable[[Any], Any]
+) -> tuple[Any, bool]:
     """Return the result payload and whether rows were dropped from it."""
 
-    if _encoded_length(parsed) <= RESULT_BYTE_LIMIT:
+    if _encoded_length(sent(parsed)) <= RESULT_BYTE_LIMIT:
         return parsed, False
     key = _row_key(parsed)
     if key is None:
         # Nothing here is a row set, so there is no honest place to cut.
         # A whole oversized record beats a shredded one.
         return parsed, False
-    return _window(parsed, key, offset=offset, max_offset=max_offset), True
+    return _window(parsed, key, offset=offset, max_offset=max_offset, sent=sent), True
 
 
 def _row_key(parsed: Any) -> str | None:
@@ -90,7 +93,9 @@ def _row_key(parsed: Any) -> str | None:
     return lists[0] if len(lists) == 1 else None
 
 
-def _window(parsed: dict[str, Any], key: str, *, offset: int | None, max_offset: int) -> dict[str, Any]:
+def _window(
+    parsed: dict[str, Any], key: str, *, offset: int | None, max_offset: int, sent: Callable[[Any], Any]
+) -> dict[str, Any]:
     """Keep the whole rows that fit and say what was left behind."""
 
     rows: list[Any] = parsed[key]
@@ -101,13 +106,13 @@ def _window(parsed: dict[str, Any], key: str, *, offset: int | None, max_offset:
     window.pop("nextCursor", None)
     if isinstance(window.get("coverage"), dict):
         window["coverage"] = {**window["coverage"], "complete": False}
-    kept = _rows_that_fit(rows, RESULT_BYTE_LIMIT - _encoded_length(_shell(parsed, key)))
+    kept = _rows_that_fit(sent({key: rows})[key], RESULT_BYTE_LIMIT - _encoded_length(_shell(parsed, key)))
     while True:
         window[key] = rows[:kept]
         window["returned"] = kept
         window["truncated"] = True
         window["note"] = _note(len(rows), kept, offset=offset, max_offset=max_offset)
-        if kept == 0 or _encoded_length(window) <= RESULT_BYTE_LIMIT:
+        if kept == 0 or _encoded_length(sent(window)) <= RESULT_BYTE_LIMIT:
             break
         kept -= 1
     following = _next_offset(offset, kept, max_offset)

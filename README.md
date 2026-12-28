@@ -65,7 +65,7 @@ A few things worth knowing:
 
 - **Search finds what PhotoKit exposes.** That means filenames, album titles, and, on macOS 27, the captions and keywords you've written in Photos. Photos' own text recognition and scene detection aren't available to other apps, so `--text-in-image` and `--label` run Apple's Vision framework on your Mac instead, up to 100 images at a time.
 - **Big libraries are paged, not truncated.** Start with `--cursor start` and pass back each `nextCursor` until there isn't one. Without a cursor, one call returns at most 500 results, and PhotoCTL tells you when it stopped early.
-- **Nothing is downloaded from iCloud unless you say so.** Add `--icloud` to fetch an original that isn't on your Mac.
+- **In Terminal, nothing is downloaded from iCloud unless you say so.** Add `--icloud` to fetch an original that isn't on your Mac. An AI app gets the photos it previews or exports from iCloud when it needs to; searching inside images stays on your Mac unless you run `photoctl mcp icloud-default on`.
 - **`match` checks a file without importing it.** It compares the file's bytes and capture date with your library, so you can tell an exact copy from a resized one before you clean up a folder of downloads. Files without a capture date, like images saved from the web, need `--full`, which checks every file name in your library.
 - **Exports never overwrite anything.** `export` copies the original, the edited version, the video half of a Live Photo, or the RAW file into a folder, and refuses to replace a file that's already there.
 
@@ -89,7 +89,7 @@ Restart Claude Desktop or Antigravity, or start a new session in the other apps.
 
 ![The beach panorama PhotoCTL sent to Claude, open in Claude's image viewer](https://cdn.macstories.net/images/uploads/2026/11/10/photoctl-claude-preview-1794309151128-bb37866d12.png)
 
-AI apps get 18 tools to browse, search, inspect, compare, and export, and `photoctl_preview` sends the image itself, so the model can actually look at a photo before it answers. That's the picture Claude received above, after I asked which of my summer panoramas would make the best wallpaper. Every tool is read-only except `photoctl_export`, which creates new files and still never touches your library. AI apps can only export into folders you allow. That's `~/Pictures/PhotoCTL` to start with, and you can add others:
+AI apps get 10 tools to browse, search, inspect, compare, and export, and `photoctl_preview` sends the image itself, so the model can actually look at a photo before it answers. That's the picture Claude received above, after I asked which of my summer panoramas would make the best wallpaper. Every tool is read-only except `photoctl_export`, which creates new files and still never touches your library. AI apps can only export into folders you allow. That's `~/Pictures/PhotoCTL` to start with, and you can add others:
 
 ```bash
 photoctl mcp export-folders add ~/Desktop/Exports
@@ -134,7 +134,7 @@ Read [SKILL.md](SKILL.md). In short:
 - Use the `photoctl_*` MCP tools when they're connected. Otherwise, call `photoctl` with `--json`.
 - Run `photoctl doctor --for-agent --json` if something fails. `access.effective.ready` is the field that matters, and the `fix` fields say what to do.
 - Page with cursors until `coverage.complete` is true before you tell anyone a photo doesn't exist.
-- Ask before downloading from iCloud or exporting files. Over MCP, exports only go into folders the user has allowed.
+- Ask before exporting files, and before downloading from iCloud with `--icloud` or `icloud: true`. Over MCP, exports only go into folders the user has allowed.
 
 ## Uninstall
 

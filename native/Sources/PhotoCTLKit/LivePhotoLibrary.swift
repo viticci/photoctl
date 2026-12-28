@@ -160,10 +160,49 @@ public final class LivePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
         )
     }
 
-    public func requestPreview(token: String, width: Int, allowNetwork: Bool) throws -> Data {
+    public func requestPreview(token: String, width: Int, zoom: PreviewZoom?, allowNetwork: Bool) throws -> Data {
         _ = try PhotosLibraryAccess.requireRead()
         let asset = try asset(for: token)
-        return try PreviewJPEG.request(for: asset, maxPixelSize: width, allowNetwork: allowNetwork)
+        return try PreviewJPEG.request(for: asset, maxPixelSize: width, zoom: zoom, allowNetwork: allowNetwork)
+    }
+
+    public func requestSheet(_ items: [LookupItem], width: Int, allowNetwork: Bool) throws -> PhotoSheet {
+        _ = try PhotosLibraryAccess.requireRead()
+        guard items.count <= ContactSheet.maxPhotos else {
+            throw PhotoCTLError.invalidArgument("id", "expected at most \(ContactSheet.maxPhotos) photos in one picture")
+        }
+        guard items.contains(where: { $0.asset != nil }) else {
+            throw PhotoCTLError.notFound(items.count == 1 ? "No photo has that id." : "No photo has any of those ids.")
+        }
+        let photos = try items.map { item -> (label: String?, asset: PHAsset?) in
+            // A repeated id is drawn again, so the rows stay in the order given.
+            guard let detail = item.asset ?? item.sameAs.flatMap({ items[$0].asset }) else { return (nil, nil) }
+            let asset = try asset(for: detail.localIdentifier)
+            // Shown as edited, which is no fair match for one as it was taken.
+            let note = detail.mediaType == "video" ? " video" : asset.hasAdjustments ? " edited" : ""
+            return ("\(detail.id)" + note, asset)
+        }
+        let width = min(max(width, 64), PreviewJPEG.maxPixelSize)
+        let assets = photos.map(\.asset)
+        // The seconds kept back are for drawing the sheet.
+        var tiles = try ContactSheet.tiles(
+            photos.map(\.label), side: ContactSheet.cell(width: width, count: photos.count), seconds: max(1, PreviewJPEG.waitTime() - 6)
+        ) { index, side, end in
+            let asset = assets[index]!
+            return (try ContactSheet.image(of: asset, side: side, allowNetwork: allowNetwork, until: end), max(asset.pixelWidth, asset.pixelHeight))
+        }
+        for index in tiles.indices where photos[index].label == nil { tiles[index].label = items[index].input }
+        let notes = Dictionary(zip(items, tiles).compactMap { item, tile in tile.problem.map { (item.input, $0) } }, uniquingKeysWith: { first, _ in first })
+        let jpeg = try PreviewJPEG.jpeg(ContactSheet.draw(tiles, width: width))
+        // Whoever compares a few photos has grouped them already.
+        guard photos.count > ContactSheet.compared else { return PhotoSheet(jpeg: jpeg, notes: notes) }
+        let ids = items.map { $0.asset?.id }
+        let groups = Similar.groups(photos.indices.map { ids[$0] == nil ? nil : photos[$0].asset?.creationDate }) { one, other in
+            guard let first = tiles[one].look, let second = tiles[other].look else { return nil }
+            var distance: Float = 0
+            return (try? first.computeDistance(&distance, to: second)) == nil ? nil : distance
+        }
+        return PhotoSheet(jpeg: jpeg, similar: groups.map { $0.compactMap { ids[$0] } }, notes: notes)
     }
 
     /// An offset page: the first `offset + limit` rows of the walk, less the
@@ -348,6 +387,7 @@ public final class LivePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
                     let names = PhotoKitNames.mediaSubtypes(candidate.asset.mediaSubtypes)
                     if Set(names.map { $0.lowercased() }).isDisjoint(with: subtype.assetSubtypeNames) { return nil }
                 }
+                if query.asset.unedited, candidate.asset.hasAdjustments { return nil }
                 if let keyword = query.keyword,
                    !AssetFilter.keywords(PhotoKitMappers.extendedMetadata(of: candidate.asset)?.keywords, include: keyword)
                 {

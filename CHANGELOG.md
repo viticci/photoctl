@@ -6,6 +6,23 @@ All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versio
 
 - Setup really leaves a folder shared at `/photoctl` in Tailscale Serve alone. 1.3.0 missed it, because Tailscale stores a folder's path with a slash at the end.
 
+### Search
+
+- `preview` takes `--zoom X,Y` to show one part of a photo at full resolution. AI apps get the same.
+- `--unedited` lists only what nobody has edited. AI apps get the same as `unedited`.
+
+### AI apps
+
+- A page of search results that is shorter than its `limit` says why, and that `nextCursor` has the rest.
+- **PhotoCTL takes far less of an AI app's context.** A list of photos is about a fifth of its former size and is sent once instead of twice, and the tool descriptions are less than half. Answers leave out empty fields and spare identifiers. `photoctl_lookup` has the whole record.
+- **Scripts that read tool results need a change.** `structuredContent` and the output schemas are gone, and the text is the result itself instead of `{"tool": ..., "succeeded": ..., "result": ...}`. A failed call has `isError: true`, with a `code` and `message`.
+- Ten tools are listed instead of 18. The other eight are covered by `photoctl_search`, `photoctl_lookup`, and `photoctl_run`, and still work when called.
+- **`photoctl_preview` shows up to 24 photos in one picture**, each with its id, so an app can choose between them in one look. In Terminal, give `preview` several ids. A photo that is missing or drawn from a small copy says so. Two to four are drawn large with small faces enlarged below, and in a larger set `similar` groups those of one scene.
+- `photoctl mcp raw-default on` makes `raw` the default `subtype` of `photoctl_search`. It is off to start with.
+- **A preview or an export now gets what it needs from iCloud without `icloud: true`.** It uses this Mac's copy when that is good enough, and a preview fetches one of its own size instead of the original. `icloud: false` still means no download. In Terminal, `--icloud` decides as before.
+- `photoctl mcp icloud-default on` lets a search of what images show download those that are only in iCloud. It is off to start with, and `icloud` still decides for one call.
+- Previews are 756 pixels wide by default, half the cost of 1024. `width` goes up to 2048.
+
 ## 1.3.0
 
 - **PhotoCTL works when it was installed with your own `PREFIX`.** `photoctl` looked for its app's connection in the default support folder, so every read failed unless `PHOTOCTL_SUPPORT_DIR` was set. It now uses the folder it was installed with. `PHOTOCTL_SUPPORT_DIR` still wins.
