@@ -2,7 +2,7 @@
 
 All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versioning.
 
-## Unreleased
+## 1.4.0
 
 - **`photoctl selection --cursor start` pages through a selection of any size.** `selection` stopped at 500 items, with no way to reach the rest. It now takes `--cursor` and `--limit` (1–500, default 500) and returns `nextCursor` and `coverage`, like `search`. `photoctl_selection` takes `cursor` and `limit` too, 75 items a page by default. See [`selection`](docs/commands.md#selection) and #5.
 - If the selection in Photos changes between pages, the next page fails with `stale_cursor` and says to start again. A page that nears the time limit ends early and can be continued.
