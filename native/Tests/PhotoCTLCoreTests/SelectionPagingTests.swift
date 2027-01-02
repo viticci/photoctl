@@ -120,13 +120,18 @@ struct SelectionPagingTests {
 
 /// The ids Photos puts in its answer to `selection`.
 struct SelectionSpecifierTests {
-    private func reference(_ form: String, _ key: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
+    private func reference(
+        _ form: String,
+        _ key: NSAppleEventDescriptor,
+        of kind: String = "IPmi",
+        in container: NSAppleEventDescriptor = .null()
+    ) -> NSAppleEventDescriptor {
         func code(_ text: String) -> FourCharCode { text.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
         let record = NSAppleEventDescriptor.record()
-        record.setDescriptor(NSAppleEventDescriptor(typeCode: code("IPmi")), forKeyword: code("want"))
+        record.setDescriptor(NSAppleEventDescriptor(typeCode: code(kind)), forKeyword: code("want"))
         record.setDescriptor(NSAppleEventDescriptor(enumCode: code(form)), forKeyword: code("form"))
         record.setDescriptor(key, forKeyword: code("seld"))
-        record.setDescriptor(.null(), forKeyword: code("from"))
+        record.setDescriptor(container, forKeyword: code("from"))
         return record.coerce(toDescriptorType: code("obj "))!
     }
 
@@ -141,6 +146,11 @@ struct SelectionSpecifierTests {
         let other = reference("ID  ", NSAppleEventDescriptor(string: "B/L0/001"))
         #expect(PhotosSelection.identifiers(inSpecifiers: list([byID, other])) == ["A/L0/001", "B/L0/001"])
         #expect(PhotosSelection.identifiers(inSpecifiers: list([])) == [])
+        // Inside an album each reference also names the album.
+        let album = reference("ID  ", NSAppleEventDescriptor(string: "C/L0/040"), of: "IPal")
+        let inAlbum = reference("ID  ", NSAppleEventDescriptor(string: "A/L0/001"), in: album)
+        #expect(PhotosSelection.identifiers(inSpecifiers: list([inAlbum])) == ["A/L0/001"])
+        #expect(PhotosSelection.identifiers(inSpecifiers: list([album])) == nil)
         // A reference by position has no id in it, so Photos must be asked.
         let byIndex = reference("indx", NSAppleEventDescriptor(int32: 3))
         #expect(PhotosSelection.identifiers(inSpecifiers: list([byID, byIndex])) == nil)

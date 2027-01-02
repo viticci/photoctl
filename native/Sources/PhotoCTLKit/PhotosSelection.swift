@@ -126,8 +126,12 @@ public enum PhotosSelection {
         return (1...list.numberOfItems).compactMap { list.atIndex($0) }
     }
 
+    /// `media item` in Photos' scripting dictionary: 'IPmi'.
+    private static let mediaItemClass: OSType = 0x4950_6D69
+
     /// Photos answers `selection` with references of the form
-    /// `media item id "UUID/L0/001"`, so each id is already in the answer.
+    /// `media item id "UUID/L0/001"`, followed by `of album id "…"` inside an
+    /// album, so each id is already in the answer.
     /// Asking Photos for each id again costs one Apple Event per item, about
     /// 25 seconds for 1,400 items, on every page. Nil when any reference has
     /// another form; the caller then asks for the ids one by one.
@@ -136,8 +140,8 @@ public enum PhotosSelection {
         var identifiers: [String] = []
         for item in items(list) {
             guard item.descriptorType == typeObjectSpecifier,
+                  item.forKeyword(AEKeyword(keyAEDesiredClass))?.typeCodeValue == mediaItemClass,
                   item.forKeyword(AEKeyword(keyAEKeyForm))?.enumCodeValue == OSType(formUniqueID),
-                  item.forKeyword(AEKeyword(keyAEContainer))?.descriptorType == typeNull,
                   let id = item.forKeyword(AEKeyword(keyAEKeyData))?.stringValue, !id.isEmpty
             else { return nil }
             identifiers.append(id)
