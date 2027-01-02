@@ -59,6 +59,23 @@ def envelope(
     }
 
 
+def explain_cut_selection(result: Any, *, tool: str) -> None:
+    """Say how to get the rest when a selection read without a cursor stopped early."""
+
+    if not isinstance(result, dict) or result.get("truncated") is not True or "coverage" in result:
+        return
+    read = len(result.get("items") or []) + len(result.get("notInLibrary") or [])
+    how = (
+        'Call again with cursor "start", then pass each nextCursor back as cursor'
+        if tool == "photoctl_selection"
+        else "Run it again with --cursor start, then pass each nextCursor back as --cursor"
+    )
+    result["note"] = (
+        f"Incomplete: this holds {read} of {result.get('selected')} selected items. "
+        f"{how}, to read all of them."
+    )
+
+
 def text_content(structured: dict[str, Any]) -> str:
     return json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
 
@@ -86,6 +103,10 @@ def _row_key(parsed: Any) -> str | None:
 
     if not isinstance(parsed, dict):
         return None
+    # A selection page has `notInLibrary` beside its rows. Only its pages are
+    # shortened; the answer without a cursor stays whole.
+    if "coverage" in parsed and "notInLibrary" in parsed and isinstance(parsed.get("items"), list):
+        return "items"
     lists = [name for name, value in parsed.items() if isinstance(value, list)]
     return lists[0] if len(lists) == 1 else None
 

@@ -181,7 +181,7 @@ HOSTED_HELP = {
     "lookup": "Full records for up to 50 assets, in the order given",
     "resources": "The files behind one asset; writes nothing",
     "duplicates": "Groups of assets that are the same file imported more than once",
-    "selection": "The items selected in the Photos app right now (needs the Automation grant)",
+    "selection": "The items selected in the Photos app right now; --cursor pages past 500 (needs the Automation grant)",
     "stats": "Library counts",
 }
 
@@ -373,5 +373,29 @@ def add_hosted_subparsers(subparsers: argparse._SubParsersAction) -> None:
     duplicates.add_argument("--limit", type=_duplicate_limit_type, default=25, metavar="N", help=f"Groups per call (1-{MAX_DUPLICATE_GROUPS}, default 25)")
     duplicates.add_argument("--offset", type=_group_offset_type, default=0, metavar="N", help="Skip the first N groups")
 
-    command("selection", previews=True)
+    selection = command(
+        "selection",
+        previews=True,
+        epilog=f"""\
+Without --cursor, one call returns at most {MAX_LIMIT} items and says when it
+stopped there. --cursor start pages through all of them. If the selection
+in Photos changes between pages, the cursor is refused: start again.
+
+examples:
+  photoctl selection
+  photoctl selection --cursor start --limit 100 --json""",
+    )
+    selection.add_argument(
+        "--limit",
+        type=_limit_type,
+        default=MAX_LIMIT,
+        metavar="N",
+        help=f"Selected items per page (1-{MAX_LIMIT}, default {MAX_LIMIT}). Without --cursor, reads the first page.",
+    )
+    selection.add_argument(
+        "--cursor",
+        metavar="CURSOR",
+        help="start for a first page, then each page's nextCursor. Adds nextCursor and coverage, "
+        "and pages reach the end of the selection.",
+    )
     command("stats", previews=False)

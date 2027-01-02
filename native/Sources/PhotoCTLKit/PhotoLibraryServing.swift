@@ -17,7 +17,7 @@ public protocol PhotoLibraryServing: AnyObject, Sendable {
     func page(_ query: SearchQuery, verb: String) throws -> AssetPage
     func lookup(tokens: [String]) throws -> LookupPayload
     func duplicates(_ query: DuplicateQuery) throws -> DuplicatesPayload
-    func selection() throws -> SelectionPayload
+    func selection(_ query: SelectionQuery) throws -> SelectionPayload
     func stats() throws -> StatsPayload
     func requestPreview(token: String, width: Int, allowNetwork: Bool) throws -> Data
     /// Stream one resource into `descriptor`, which the caller owns.

@@ -38,6 +38,9 @@ changed the list). It never replaces a file.
   at a time. While `nextCursor` is present there is more: pass it back as
   `cursor` with the same filters. `coverage.complete` is true only at the
   end. A page is never the whole library unless it says so.
+- photoctl_selection returns at most 500 selected items. When `truncated`
+  is true, call it with `cursor: "start"` and follow `nextCursor` the same
+  way. `stale_cursor` means the selection changed: start again.
 - Search text matches filenames, album titles, captions and keywords.
   `text_in_image` and `label` are read by Vision on this Mac, at most 100
   images a page. `coverage.unreadable` counts images that were not read:

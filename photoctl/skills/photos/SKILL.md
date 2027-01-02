@@ -25,7 +25,11 @@ in Photos.
   `complete: false`, finding nothing does not prove the photo is missing; call
   again with `full: true` to check every file name, which can take minutes.
 - `photoctl_selection` reads the selection in the Photos app. It requires the
-  host's separate Automation permission.
+  host's separate Automation permission. Without arguments it returns at most
+  500 items. If `truncated` is true, or the selection may be large, call it
+  with `cursor: "start"` and follow each `nextCursor` until
+  `coverage.complete` is true. `stale_cursor` means the selection changed:
+  drop what you collected and start again.
 
 Use IDs returned by the tools; never invent them. Numeric IDs belong to this
 Mac. Cloud identifiers can identify the same item on another Mac. Continue

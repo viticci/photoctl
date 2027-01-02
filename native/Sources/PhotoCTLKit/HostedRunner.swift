@@ -50,8 +50,8 @@ public enum HostedRunner {
         case .duplicates(var query):
             query.allowNetwork = invocation.iCloud
             return HostedOutput(payload: try JSONCoding.encode(try library.duplicates(query)))
-        case .selection:
-            return HostedOutput(payload: try JSONCoding.encode(try library.selection()))
+        case .selection(let query):
+            return HostedOutput(payload: try JSONCoding.encode(try library.selection(query)))
         }
     }
 

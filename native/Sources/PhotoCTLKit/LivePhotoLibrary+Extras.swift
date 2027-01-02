@@ -159,29 +159,20 @@ extension LivePhotoLibrary {
         return DuplicateMember(row: row, candidate: candidate)
     }
 
-    public func selection() throws -> SelectionPayload {
+    public func selection(_ query: SelectionQuery) throws -> SelectionPayload {
         return try index.persisting {
             let access = try PhotosLibraryAccess.requireRead()
-            let identifiers = try PhotosSelection.identifiers()
-            var rows: [AssetRow] = []
-            var missing: [String] = []
-            for identifier in identifiers {
-                if rows.count >= SelectionPayload.maxItems { break }
-                try HostDeadline.check()
-                if let asset = PhotoKitExact.asset(forLocalIdentifier: identifier) {
-                    rows.append(try mappedSnapshot(asset, includeResources: false).row)
-                } else {
-                    missing.append(identifier)
+            return try Selection.read(
+                try PhotosSelection.identifiers(),
+                query: query,
+                limited: access.limited,
+                library: libraryAnchor,
+                exists: { PhotoKitExact.asset(forLocalIdentifier: $0) != nil },
+                resolve: { identifier in
+                    try PhotoKitExact.asset(forLocalIdentifier: identifier).map {
+                        try mappedSnapshot($0, includeResources: false).row
+                    }
                 }
-            }
-            if !identifiers.isEmpty, rows.isEmpty {
-                throw SelectionPayload.noneReadable(selected: identifiers.count, limited: access.limited)
-            }
-            return SelectionPayload(
-                items: rows,
-                selected: identifiers.count,
-                notInLibrary: missing,
-                truncated: rows.count + missing.count < identifiers.count
             )
         }
     }

@@ -101,7 +101,8 @@ never follows a symlink.
 grant for PhotoCTL Capability Host. The host only checks the grant
 (`AEDeterminePermissionToAutomateTarget` without asking) during reads;
 onboarding offers the grant, and `photoctl permissions automation` requests it directly. The
-script it runs reads the `id` of each selected item and nothing else.
+script it runs reads the `id` of each selected item and nothing else. Each
+page of `selection --cursor` reads that list again.
 
 `mcp serve` is stdio by default. `mcp serve --http` listens on
 loopback only, on port 7364 by default (`127.0.0.1:7364`;

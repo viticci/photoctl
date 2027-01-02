@@ -74,6 +74,11 @@ Do not add, rename, or alias a command without updating this list, the
 - Exit 2 means the command line was wrong; exit 1 means the work failed.
 - A partial answer is always labeled partial: `coverage` on a cursor page,
   a `scan_truncated` or `images_unreadable` notice on stderr otherwise.
+  `selection` without a cursor sets `truncated: true`, and its human output
+  and MCP result say how to page through the rest.
+- `selection` takes `--cursor` and `--limit` and pages with the same
+  `nextCursor` and `coverage` fields as `search`. A cursor from a selection
+  that has since changed fails with `stale_cursor`.
 - A query this Mac cannot answer fails with `unsupported`. It never
   answers as if nothing matched.
 - `--json` output never contains terminal image sequences.

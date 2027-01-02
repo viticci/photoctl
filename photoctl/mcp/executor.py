@@ -20,7 +20,7 @@ from ..broker import RequestCancelled, cancelled_by
 from ..commands import MAX_CATALOG_ROWS, MAX_OFFSET
 from .catalog import ToolSpec, argv_for
 from .jsonrpc import INVALID_PARAMS, JsonRpcError
-from .results import envelope
+from .results import envelope, explain_cut_selection
 
 
 #: The verbs whose rows page with --offset, and the largest offset each
@@ -145,6 +145,8 @@ class Executor:
             offset=_row_offset(argv),
             max_offset=OFFSET_LIMITS.get(_verb(argv) or "", MAX_OFFSET),
         )
+        if _verb(argv) == "selection":
+            explain_cut_selection(payload["result"], tool=tool)
         asked: int | None = None
         while payload["truncated"] and _is_cursor_page(payload["result"]) and payload["result"].get("returned"):
             # A cursor page too big for one result cannot be cut here: the

@@ -79,7 +79,9 @@ folder permission, not a Photos one.
 
 If Photos access is limited, PhotoCTL can only see the subset you picked.
 `selection` then fails with `library_mismatch` when every selected item is
-outside that subset, and its message says access is limited.
+outside that subset, and its message says access is limited. When only some
+are outside, they are listed in `notInLibrary`, on the page that reached
+them if you use `--cursor`.
 
 Open **System Settings → Privacy & Security → Photos → PhotoCTL Capability
 Host** and allow access to the full library. Then restart the host, because

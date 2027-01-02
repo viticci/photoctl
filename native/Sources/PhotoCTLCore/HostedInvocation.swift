@@ -12,7 +12,7 @@ public enum HostedCommand: Sendable, Equatable {
     case stats
     case lookup([String])
     case duplicates(DuplicateQuery)
-    case selection
+    case selection(SelectionQuery)
 }
 
 public struct HostedInvocation: Sendable, Equatable {
@@ -199,9 +199,8 @@ public struct HostedInvocation: Sendable, Equatable {
             try rejectLiterals(literals)
             return .duplicates(try parseDuplicates(args))
         case "selection":
-            try rejectUnknown(args)
             try rejectLiterals(literals)
-            return .selection
+            return .selection(try parseSelection(args))
         default:
             throw PhotoCTLError.unknownCommand(name)
         }
@@ -409,10 +408,7 @@ public struct HostedInvocation: Sendable, Equatable {
         case "--type":
             query.asset.mediaType = try MediaTypeFilter.parse(value)
         case "--limit":
-            guard let parsed = Int(value), parsed >= 1, parsed <= AssetQuery.maxLimit else {
-                throw PhotoCTLError.invalidArgument("limit", "expected 1...\(AssetQuery.maxLimit)")
-            }
-            query.asset.limit = parsed
+            query.asset.limit = try parseLimit(value)
         case "--offset":
             guard let parsed = Int(value), parsed >= 0, parsed < AssetQuery.maxLimit else {
                 throw PhotoCTLError.invalidArgument("offset", "expected 0...\(AssetQuery.maxLimit - 1)")
@@ -446,11 +442,7 @@ public struct HostedInvocation: Sendable, Equatable {
         case "--sort":
             query.asset.sort = try AssetSort.parse(value)
         case "--cursor":
-            let token = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !token.isEmpty, token.utf8.count <= 40 * 1024 else {
-                throw PhotoCTLError.invalidArgument("cursor", "expected start or a nextCursor")
-            }
-            query.asset.cursor = token
+            query.asset.cursor = try parseCursor(value)
         case "--added-since":
             query.asset.addedAfter = try DateParser.parse(value, bound: .start)
         case "--added-until":
@@ -464,6 +456,41 @@ public struct HostedInvocation: Sendable, Equatable {
         default:
             throw PhotoCTLError.unexpectedArgument(name)
         }
+    }
+
+    private static func parseLimit(_ value: String) throws -> Int {
+        guard let parsed = Int(value), parsed >= 1, parsed <= AssetQuery.maxLimit else {
+            throw PhotoCTLError.invalidArgument("limit", "expected 1...\(AssetQuery.maxLimit)")
+        }
+        return parsed
+    }
+
+    private static func parseCursor(_ value: String) throws -> String {
+        let token = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, token.utf8.count <= 40 * 1024 else {
+            throw PhotoCTLError.invalidArgument("cursor", "expected start or a nextCursor")
+        }
+        return token
+    }
+
+    /// `selection` has no other way to page, so `--limit` alone asks for
+    /// the first page.
+    private static func parseSelection(_ args: [String]) throws -> SelectionQuery {
+        var query = SelectionQuery()
+        var index = 0
+        while index < args.count {
+            let item = args[index]
+            guard item == "--limit" || item == "--cursor" else { throw PhotoCTLError.unexpectedArgument(item) }
+            guard index + 1 < args.count else { throw PhotoCTLError.missingArgument(item) }
+            if item == "--limit" {
+                query.limit = try parseLimit(args[index + 1])
+                query.cursor = query.cursor ?? PageCursor.start
+            } else {
+                query.cursor = try parseCursor(args[index + 1])
+            }
+            index += 2
+        }
+        return query
     }
 
     private static func nonEmpty(_ value: String, name: String) throws -> String {

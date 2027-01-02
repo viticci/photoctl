@@ -290,7 +290,7 @@ final class FakePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
         )
     }
 
-    func selection() throws -> SelectionPayload {
+    func selection(_ query: SelectionQuery) throws -> SelectionPayload {
         let access = try requireRead()
         guard let selected = selectedIdentifiers else { throw PhotoCTLError.photosNotRunning }
         switch automation {
@@ -299,19 +299,17 @@ final class FakePhotoLibrary: PhotoLibraryServing, @unchecked Sendable {
         case .photosNotRunning: throw PhotoCTLError.photosNotRunning
         case .granted, .unknown: break
         }
-        var rows: [AssetRow] = []
-        var missing: [String] = []
-        for identifier in selected {
-            if let match = assets.first(where: { $0.row.localIdentifier == identifier }) {
-                rows.append(match.row)
-            } else {
-                missing.append(identifier)
-            }
-        }
-        if !selected.isEmpty, rows.isEmpty {
-            throw SelectionPayload.noneReadable(selected: selected.count, limited: access.limited)
-        }
-        return SelectionPayload(items: rows, selected: selected.count, notInLibrary: missing)
+        let rows = Dictionary(assets.map { ($0.row.localIdentifier, $0.row) }, uniquingKeysWith: { first, _ in first })
+        return try Selection.read(
+            selected,
+            query: query,
+            limited: access.limited,
+            library: { anchor },
+            // Other suites set the process-wide deadline while this runs.
+            outOfTime: { false },
+            exists: { rows[$0] != nil },
+            resolve: { rows[$0] }
+        )
     }
 
     func exportResource(

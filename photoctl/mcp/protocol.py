@@ -71,6 +71,7 @@ SERVER_INSTRUCTIONS = (
     "photoctl_match takes a photo or video file and says whether the library already has it. "
     "photoctl_recent, photoctl_search and photoctl_favorites answer one page at a time: while "
     "nextCursor is present there is more, so pass it back as cursor with the same filters. "
+    "photoctl_selection pages the same way when called with cursor: \"start\". "
     "Favorite is a filter only. Nothing is downloaded from iCloud unless a call sets "
     "icloud: true; ask the user before setting it, and before exporting files. "
     "Use photoctl_run only for CLI flags the other tools do not have, such as --hidden; "

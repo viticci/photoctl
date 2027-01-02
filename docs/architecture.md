@@ -108,6 +108,14 @@ images, or near the request deadline. `nextCursor` resumes it, including
 when it returned no matches. Only `coverage.complete: true` indicates the
 last page. Without a cursor, paging is limited to the first 500 matches.
 
+`selection` asks Photos for the whole list of selected identifiers on every
+call and resolves only the ones on the page. Photos names each selected item
+by its identifier, so the host reads them from that one answer. If a
+reference has another form, it asks Photos for each identifier separately.
+A selection cursor holds a position in the list and a fingerprint of the
+list in its order, so any change to the selection makes it stale. The
+paging logic is in PhotoCTLCore, shared with the tests.
+
 ## Vision
 
 `--text-in-image` and `--label` render images at up to 1,600 pixels and use
@@ -140,7 +148,9 @@ Successful `--json` data goes to stdout; error objects with `status`,
 [commands](commands.md). Partial non-cursor scans report `scan_truncated`
 on stderr and exit 0. A Vision search that did not stop early but could
 not read some images reports `images_unreadable` the same way. Cursor
-pages include coverage in their result.
+pages include coverage in their result. `selection` without a cursor marks
+a partial answer with `truncated: true`, and ends its human output with a
+line that says how to page.
 
 Human terminal images use Kitty, iTerm2, or half-block rendering. JSON
 output never includes terminal image sequences.

@@ -87,7 +87,7 @@ installation is already part of the authorized task.
 | Preview | `preview ID --out FILE.jpg` | `photoctl_preview` |
 | Resource metadata | `resources ID` | `photoctl_resources` |
 | List favorites | `favorites --cursor start` | `photoctl_favorites` |
-| Current Photos selection | `selection` | `photoctl_selection` |
+| Current Photos selection | `selection --cursor start` | `photoctl_selection` with `cursor: "start"` |
 | Duplicate candidates | `duplicates --verify` | `photoctl_duplicates` |
 | Is this file in the library? | `match FILE` | `photoctl_match` |
 | Copy resources to files | `export ID --out DIR --resource all` | `photoctl_export` |
@@ -161,7 +161,8 @@ Continue until `nextCursor` is absent and `coverage.complete` is true.
 Continue an empty page only if it includes `nextCursor`. An empty page
 without `nextCursor` and with `coverage.complete: true` is final; stop.
 `invalid_cursor` means damaged data or different filters/command;
-`stale_cursor` means a changed library fingerprint. Restart at `start`.
+`stale_cursor` means a changed library fingerprint or, for `selection`, a
+changed selection. Restart at `start`.
 Cursors are not snapshots of concurrent library edits.
 
 Without a cursor, lists stop at 500 matches and `--offset` ranges from 0 to
@@ -169,6 +170,15 @@ Without a cursor, lists stop at 500 matches and `--offset` ranges from 0 to
 partial result exits 0 and reports `scan_truncated` on stderr. `candidates`
 is the scan population, not the match count; `returned` counts result rows.
 Never describe a partial result as the whole library.
+
+`selection` pages only with `--cursor` or `--limit`. Without them it returns
+at most 500 items; `truncated: true` means `selected` is larger, and the MCP
+result adds a `note`. Call `photoctl_selection` with `cursor: "start"` and
+follow `nextCursor` to the end. `limit` (1–500; default 500 in the CLI, 75
+over MCP) counts selected items, including those in `notInLibrary`, which
+each page reports for its own range. `selected` is the whole selection.
+`coverage.stoppedBy` is `limit`, `time`, or `end`. If the selection changes
+between pages, `stale_cursor` follows: discard the pages read and restart.
 
 ## Results
 
@@ -185,7 +195,7 @@ usage (`unknown_command`, `missing_argument`, `invalid_argument`,
 | `info` | Asset record; `unsupported` names unavailable fields |
 | `lookup` | `items`, `count`, `found`, `missing`, `duplicates`; `sameAs` refers to an earlier input position, starting at 0 |
 | `duplicates` | `groups`, `count`, `totalGroups`, `scanned`, `complete`, `verified`, optional `nextOffset`, `notes` |
-| `selection` | `items`, `count`, `selected`, `notInLibrary`, `truncated` |
+| `selection` | `items`, `count`, `selected`, `notInLibrary`, `truncated`; plus `coverage` and optional `nextCursor` with a cursor |
 | `match` | `file` (with `sha256`, `captureDate`), `items`, `count`, `exact`, `compared`, `complete`, `notes` |
 | `export` | Per-resource `items`, `exported`, `skipped`, `failed` |
 
@@ -274,7 +284,7 @@ never request Automation permission.
 | `code: "images_unreadable"` | The scan did not stop early, but a Vision filter could not read some images, counted in `unreadable` | Report them as unknown, not misses. Ask before retrying with `--icloud` |
 | `code: "unsupported"` | This Mac's PhotoKit cannot answer: `--sort added` before macOS 26, `--keyword` before macOS 27 | Drop that filter or sort; do not treat it as no matches |
 | `code: "invalid_cursor"` | The cursor is damaged, or belongs to other filters or another verb | Repeat the first page's filters exactly, or start with `--cursor start`; exit code is 2 |
-| `code: "stale_cursor"` | The library fingerprint changed | Start again with `--cursor start` |
+| `code: "stale_cursor"` | The library fingerprint changed, or the selection in Photos changed between pages | Start again with `--cursor start` |
 | `code: "photos_not_running"` | `selection` with Photos closed | Ask the user to open Photos and select the items |
 | `code: "automation_not_determined"` | `selection` before the Automation grant | Ask the user to run `photoctl permissions automation` with Photos open |
 | `code: "automation_denied"` | Automation for Photos was refused | A person allows it in System Settings → Privacy & Security → Automation |

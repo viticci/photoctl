@@ -142,7 +142,7 @@ album, and folder rows carry `id`, `localIdentifier`, and
 | `photoctl_preview` | `asset_id`, `width` (64-2048, default 1024), `icloud` | the host's preview, as an image |
 | `photoctl_resources` | `asset_id` | `resources ID` |
 | `photoctl_favorites` | `type`, `subtype`, `sort`, `limit`, `cursor` (or `offset`) | `favorites --cursor` |
-| `photoctl_selection` | none | `selection` |
+| `photoctl_selection` | `limit`, `cursor` (both optional) | `selection`, or `selection --cursor` |
 | `photoctl_duplicates` | `type`, dates, `album` / `album_id`, `verify`, `icloud`, `limit`, `offset` | `duplicates` |
 | `photoctl_export` | `asset_id`, `destination` (absolute folder), `resources`, `icloud` | `export ID --out DIR` |
 | `photoctl_match` | `file` (an absolute path, or a [file the app sends](#files)), `icloud`, `full` | `match FILE` |
@@ -231,6 +231,16 @@ Passing an `offset` above 0 selects simple offset paging inside the first
 500 matches. `offset: 0` still reads by cursor, because clients often fill
 it in as a default.
 
+`photoctl_selection` pages only when asked. Without arguments it returns up
+to 500 selected items. If more are selected, `result.truncated` is true and
+`result.note` says how to get the rest. Call it with `cursor: "start"`, then
+pass each `nextCursor` back as `cursor` until `coverage.complete` is true.
+`limit` is 1–500, default 75, about what fits in one result; `limit` alone
+reads the first page. Each page keeps the fields of `selection` and adds
+`nextCursor` and `coverage`. If the selection in Photos changes between
+pages, the call fails with `stale_cursor`: start again with
+`cursor: "start"`. See [`selection`](commands.md#selection).
+
 ## Results
 
 Every tool answers with the same envelope in `structuredContent`:
@@ -254,6 +264,8 @@ that do not read `structuredContent`.
 
 Row lists use a 48,000-byte budget; image content is separate. A single
 record or a response with several lists stays whole, even above that budget.
+That includes `photoctl_selection` without a cursor; its cursor pages follow
+the budget like any other page.
 MCP has no paging for tool answers, so PhotoCTL puts its continuation
 fields inside the result.
 

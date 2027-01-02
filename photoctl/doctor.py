@@ -594,7 +594,7 @@ def capabilities() -> dict[str, Any]:
             "limitedLibrary": {"available": photos == "limited", "reason": None},
             "resourceInspection": dict(read),
             "locationMetadata": dict(read),
-            "cursorPaging": {**read, "note": "recent, search and favorites page to the end of the library with --cursor."},
+            "cursorPaging": {**read, "note": "recent, search and favorites page to the end of the library with --cursor, and selection to the end of the selection."},
             "lookup": {**read, "note": "Up to 50 assets per call."},
             "preview": {**read, "note": "A derived JPEG, as a file (preview) or an MCP image (photoctl_preview)."},
             "export": {
@@ -609,6 +609,7 @@ def capabilities() -> dict[str, Any]:
                 "reason": None
                 if automation == "granted"
                 else "Needs Photos open and the Automation grant: run `photoctl permissions automation`.",
+                "note": "Up to 500 items per call. --cursor start pages through all of them.",
             },
             "alternateLibraries": {
                 "available": False,

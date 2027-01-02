@@ -219,6 +219,64 @@ def test_repeated_limits_do_not_defeat_cursor_page_recovery(monkeypatch, live_di
     assert page["nextCursor"] == f"after-{len(page['items'])}"
 
 
+# --- selection ----------------------------------------------------------------------
+
+
+def selection_host(total):
+    """A host whose selection holds `total` items, paged the way the real one pages."""
+
+    def handler(request):
+        argv = request["argv"]
+        flags = dict(zip(argv, argv[1:]))
+        cursor = flags.get("--cursor")
+        start = 0 if cursor in (None, "start") else int(cursor)
+        end = min(total, start + int(flags.get("--limit", 500)))
+        answer = {
+            "items": [{"id": index, "name": "x" * 500} for index in range(start, end)],
+            "count": end - start,
+            "selected": total,
+            "notInLibrary": [],
+            "truncated": end < total,
+        }
+        if cursor is not None:
+            answer["coverage"] = {"scanned": end - start, "complete": end == total}
+            if end < total:
+                answer["nextCursor"] = str(end)
+        return ok_run(json.dumps(answer))
+
+    return handler
+
+
+def test_a_cut_selection_says_how_to_get_the_rest(monkeypatch, live_dispatcher):
+    with FakeCapabilityHost(selection_host(1400)) as fake:
+        fake.install(monkeypatch)
+        plain = call(live_dispatcher, "photoctl_selection", {})["structuredContent"]["result"]
+        run = call(live_dispatcher, "photoctl_run", {"args": ["selection"]})["structuredContent"]["result"]
+    # The rows stay whole, as they always did.
+    assert len(plain["items"]) == 500 and plain["truncated"] is True
+    assert "500 of 1400" in plain["note"] and 'cursor "start"' in plain["note"]
+    assert "--cursor start" in run["note"]
+
+    with FakeCapabilityHost(selection_host(200)) as fake:
+        fake.install(monkeypatch)
+        whole = call(live_dispatcher, "photoctl_selection", {})["structuredContent"]["result"]
+    assert len(whole["items"]) == 200 and "note" not in whole
+
+
+def test_selection_pages_reach_every_item_once(monkeypatch, live_dispatcher):
+    seen, arguments = [], {"cursor": "start", "limit": 500}
+    with FakeCapabilityHost(selection_host(1400)) as fake:
+        fake.install(monkeypatch)
+        while arguments:
+            payload = call(live_dispatcher, "photoctl_selection", arguments)["structuredContent"]
+            page = payload["result"]
+            assert not payload["truncated"]
+            seen += [row["id"] for row in page["items"]]
+            assert page["coverage"]["complete"] is ("nextCursor" not in page)
+            arguments = {"cursor": page["nextCursor"]} if "nextCursor" in page else None
+    assert seen == list(range(1400))
+
+
 def test_a_cut_final_page_does_not_claim_complete_coverage():
     from photoctl.mcp.results import envelope
 

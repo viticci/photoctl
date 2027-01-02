@@ -148,6 +148,9 @@ filters or another command fail with `invalid_cursor`; a different library
 fails with `stale_cursor`. Start again with `--cursor start`. `--cursor`
 with an `--offset` above 0 is refused.
 
+[`selection`](#selection) pages the same way through the items selected in
+Photos.
+
 ### Scan limits
 
 Date, media type, favorite, and hidden narrow the fetch itself. Search
@@ -264,8 +267,56 @@ is false when the scan stopped to answer in time.
 
 ### `selection`
 
-The items selected in the Photos app right now, at most 500. It needs the
-Automation permission; see [`permissions`](#permissions).
+The items selected in the Photos app right now, in the order Photos lists
+them. It needs the Automation permission; see [`permissions`](#permissions).
+
+```bash
+photoctl selection
+photoctl selection --cursor start --limit 100 --json
+```
+
+Without `--cursor`, one call returns at most **500** items. When more are
+selected, `truncated` is true, `selected` is the size of the whole
+selection, and the human output ends with a line that says so:
+
+```text
+incomplete: read 500 of 1,400 selected items and stopped there. Use --cursor start to page through all of them.
+```
+
+With `--cursor start`, the answer is a page, and pages reach the end of the
+selection. It has the same fields, plus `nextCursor` and `coverage` as in
+[Paging with `--cursor`](#paging-with---cursor):
+
+```json
+{ "items": [ ... ], "count": 500, "selected": 1400,
+  "notInLibrary": [], "truncated": true,
+  "nextCursor": "eyJk...",
+  "coverage": { "scanned": 500, "stoppedBy": "limit", "complete": false } }
+```
+
+Pass `nextCursor` back as `--cursor` until a page has none and
+`coverage.complete` is true. To collect every id in a shell:
+
+```bash
+cursor=start
+while [ -n "$cursor" ]; do
+  page=$(photoctl selection --cursor "$cursor" --json) || break
+  printf '%s\n' "$page" | jq -r '.items[].id'
+  cursor=$(printf '%s\n' "$page" | jq -r '.nextCursor // empty')
+done
+```
+
+- `--limit N` sets the selected items per page, 1–500, default 500, and may
+  change between pages. `--limit` without `--cursor` reads the first page.
+- Items in `notInLibrary` count toward `--limit` and appear on the page
+  that reached them. `coverage.scanned` counts both lists.
+- `selected` is always the size of the whole selection. `count` is the rows
+  on this page, and `truncated` is true while more pages follow.
+- `coverage.stoppedBy` is `limit`, `time` when the page ended early to
+  answer before the deadline, or `end`.
+- If the selection in Photos changes between pages, or Photos lists it in
+  another order, the next page fails with `stale_cursor`. Start again with
+  `--cursor start`.
 
 | Situation | Result |
 | --- | --- |
@@ -273,6 +324,8 @@ Automation permission; see [`permissions`](#permissions).
 | Photos is not open | `photos_not_running` |
 | Permission never asked, or refused | `automation_not_determined`, `automation_denied` |
 | The selection is in a library PhotoKit does not read, or, with limited access, outside the photos PhotoCTL was given | `library_mismatch`, or those items in `notInLibrary` |
+| More than 500 items selected, without `--cursor` | The first 500 and `truncated: true` |
+| The selection changed between two pages | `stale_cursor` |
 
 ### `stats`
 
@@ -511,6 +564,7 @@ photoctl lookup 42 43 44 --json
 photoctl resources 42 --json
 photoctl duplicates --verify --json
 photoctl selection --json
+photoctl selection --cursor start --json
 photoctl export 42 --out /tmp/photoctl-export --json
 photoctl match /tmp/IMG_1234.HEIC --json
 ```

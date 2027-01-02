@@ -25,7 +25,7 @@ never by Terminal, Python, or an AI app:
 | Copy files out | `export` | `photoctl_export` | Photos | New files only; see below |
 | Is this file in the library? | `match` | `photoctl_match` | Photos | Reads the file, never imports it |
 | Duplicate groups | `duplicates` | `photoctl_duplicates` | Photos | `exact` needs `--verify` |
-| Photos app selection | `selection` | `photoctl_selection` | Photos and Automation | Photos must be open |
+| Photos app selection | `selection` | `photoctl_selection` | Photos and Automation | Photos must be open. 500 items per call; `--cursor start` (MCP `cursor: "start"`) pages through all of them |
 | Agent guide and prompts | — | guide resource and prompts | none | Static instructions |
 | `photos` skill | — | `skills/list` and `skill://photos/SKILL.md` | none | Clients on MCP 2026-07-28 |
 | Long calls as tasks | — | `tasks/get`, `tasks/cancel` | none | Clients with the MCP Tasks extension |

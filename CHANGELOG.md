@@ -4,6 +4,11 @@ All notable changes to PhotoCTL are recorded here. PhotoCTL uses semantic versio
 
 ## Unreleased
 
+- **`photoctl selection --cursor start` pages through a selection of any size.** `selection` stopped at 500 items, with no way to reach the rest. It now takes `--cursor` and `--limit` (1–500, default 500) and returns `nextCursor` and `coverage`, like `search`. `photoctl_selection` takes `cursor` and `limit` too, 75 items a page by default. See [`selection`](docs/commands.md#selection) and #5.
+- If the selection in Photos changes between pages, the next page fails with `stale_cursor` and says to start again. A page that nears the time limit ends early and can be continued.
+- Plain `photoctl selection` answers as before. When it stops at 500, its output now says so and how to get the rest, and so does the result of `photoctl_selection`.
+- Reading a large selection is much faster. PhotoCTL asks Photos once for the whole list, where it used to ask again for every item.
+
 - Setup really leaves a folder shared at `/photoctl` in Tailscale Serve alone. 1.3.0 missed it, because Tailscale stores a folder's path with a slash at the end.
 
 ## 1.3.0

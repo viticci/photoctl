@@ -275,6 +275,21 @@ def _lookup_argv(arguments: dict[str, Any]) -> list[str]:
     return ["lookup", "--", *[str(item) for item in arguments.get("asset_ids") or []]]
 
 
+#: About as many asset rows as fit in one MCP result. The CLI's 500 would
+#: make the host read every page twice.
+SELECTION_PAGE = 75
+
+
+def _selection_argv(arguments: dict[str, Any]) -> list[str]:
+    """Without cursor or limit, the one answer this tool has always given."""
+    argv = ["selection"]
+    cursor, limit = arguments.get("cursor"), arguments.get("limit")
+    if cursor or limit:
+        _opt(argv, "--limit", limit or SELECTION_PAGE)
+        _opt(argv, "--cursor", cursor or "start")
+    return argv
+
+
 def _duplicates_argv(arguments: dict[str, Any]) -> list[str]:
     argv = ["duplicates"]
     _opt(argv, "--type", arguments.get("type"))
@@ -485,10 +500,27 @@ TOOLS: list[ToolSpec] = [
         description=(
             "The items selected in the Photos app right now. Needs Photos open and the Automation "
             "grant; errors say which is missing. Items from a library other than the one PhotoCTL "
-            "reads are listed in notInLibrary, never guessed."
+            "reads are listed in notInLibrary, never guessed. Without arguments it returns at most "
+            f"{MAX_LIMIT} items; truncated: true means there are more. Pass cursor \"start\" to read "
+            "them all in pages, then pass each nextCursor back as cursor until coverage.complete is "
+            "true. stale_cursor means the selection changed: start again."
         ),
-        input_schema=object_schema({}),
-        argv=_literal("selection"),
+        input_schema=object_schema(
+            {
+                "limit": integer_prop(
+                    f"Selected items per page (1-{MAX_LIMIT}, default {SELECTION_PAGE}). "
+                    "Without cursor, reads the first page.",
+                    minimum=1,
+                    maximum=MAX_LIMIT,
+                ),
+                "cursor": string_prop(
+                    "start for the first page, then the nextCursor a previous page returned. "
+                    "Pages go on to the end of the selection.",
+                    max_length=40_000,
+                ),
+            }
+        ),
+        argv=_selection_argv,
     ),
     ToolSpec(
         name="photoctl_duplicates",

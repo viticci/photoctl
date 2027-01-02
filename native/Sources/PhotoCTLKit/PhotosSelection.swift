@@ -71,34 +71,29 @@ public enum PhotosSelection {
         // A hung Photos must not hold the single-flight host past the
         // caller's deadline.
         let seconds = Int(max(5, min(60, (HostDeadline.remaining() ?? 30) - 2)))
-        let source = """
-        with timeout of \(seconds) seconds
-            tell application id "\(bundleIdentifier)"
-                set found to {}
-                repeat with selectedItem in (get selection)
-                    set end of found to (id of selectedItem)
-                end repeat
-                return found
-            end tell
-        end timeout
-        """
+        func script(_ body: String) -> String {
+            """
+            with timeout of \(seconds) seconds
+                tell application id "\(bundleIdentifier)"
+            \(body)
+                end tell
+            end timeout
+            """
+        }
         // NSAppleScript is not thread-safe; the host's main thread runs its
         // run loop, so the script goes there, and only plain values return.
         let outcome: ScriptOutcome = DispatchQueue.main.sync {
-            var errorInfo: NSDictionary?
-            let result = NSAppleScript(source: source)?.executeAndReturnError(&errorInfo)
-            if let errorInfo {
-                return ScriptOutcome(
-                    identifiers: [],
-                    errorNumber: errorInfo[NSAppleScript.errorNumber] as? Int ?? 0,
-                    errorMessage: errorInfo[NSAppleScript.errorMessage] as? String
-                )
-            }
-            guard let result, result.numberOfItems > 0 else {
-                return ScriptOutcome(identifiers: [], errorNumber: nil, errorMessage: nil)
-            }
-            let identifiers = (1...result.numberOfItems).compactMap { result.atIndex($0)?.stringValue }
-            return ScriptOutcome(identifiers: identifiers, errorNumber: nil, errorMessage: nil)
+            let direct = run(script("return selection"), read: identifiers(inSpecifiers:))
+            if let direct { return direct }
+            let each = """
+            set found to {}
+            repeat with selectedItem in (get selection)
+                set end of found to (id of selectedItem)
+            end repeat
+            return found
+            """
+            return run(script(each)) { items($0).compactMap(\.stringValue) }
+                ?? ScriptOutcome(identifiers: [], errorNumber: nil, errorMessage: nil)
         }
         guard let number = outcome.errorNumber else { return outcome.identifiers }
         switch number {
@@ -109,5 +104,44 @@ public enum PhotosSelection {
             let message = outcome.errorMessage ?? "error \(number)"
             throw PhotoCTLError.selectionUnavailable("Photos did not report its selection: \(message).")
         }
+    }
+
+    /// Nil when `read` cannot make sense of what the script returned.
+    private static func run(_ source: String, read: (NSAppleEventDescriptor) -> [String]?) -> ScriptOutcome? {
+        var errorInfo: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&errorInfo)
+        if let errorInfo {
+            return ScriptOutcome(
+                identifiers: [],
+                errorNumber: errorInfo[NSAppleScript.errorNumber] as? Int ?? 0,
+                errorMessage: errorInfo[NSAppleScript.errorMessage] as? String
+            )
+        }
+        guard let result else { return ScriptOutcome(identifiers: [], errorNumber: nil, errorMessage: nil) }
+        return read(result).map { ScriptOutcome(identifiers: $0, errorNumber: nil, errorMessage: nil) }
+    }
+
+    private static func items(_ list: NSAppleEventDescriptor) -> [NSAppleEventDescriptor] {
+        guard list.numberOfItems > 0 else { return [] }
+        return (1...list.numberOfItems).compactMap { list.atIndex($0) }
+    }
+
+    /// Photos answers `selection` with references of the form
+    /// `media item id "UUID/L0/001"`, so each id is already in the answer.
+    /// Asking Photos for each id again costs one Apple Event per item, about
+    /// 25 seconds for 1,400 items, on every page. Nil when any reference has
+    /// another form; the caller then asks for the ids one by one.
+    public static func identifiers(inSpecifiers list: NSAppleEventDescriptor) -> [String]? {
+        guard list.descriptorType == typeAEList else { return nil }
+        var identifiers: [String] = []
+        for item in items(list) {
+            guard item.descriptorType == typeObjectSpecifier,
+                  item.forKeyword(AEKeyword(keyAEKeyForm))?.enumCodeValue == OSType(formUniqueID),
+                  item.forKeyword(AEKeyword(keyAEContainer))?.descriptorType == typeNull,
+                  let id = item.forKeyword(AEKeyword(keyAEKeyData))?.stringValue, !id.isEmpty
+            else { return nil }
+            identifiers.append(id)
+        }
+        return identifiers
     }
 }

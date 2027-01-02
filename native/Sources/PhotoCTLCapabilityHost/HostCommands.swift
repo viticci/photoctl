@@ -123,7 +123,7 @@ enum HostCommands {
             if query.asset.paged {
                 let page = try decoder.decode(AssetPage.self, from: data)
                 lines = assetLines(page.items)
-                lines.append(pageLine(page))
+                lines.append(pageLine(page.coverage, next: page.nextCursor))
                 if let note = page.coverage.note { lines.append(note) }
             } else {
                 lines = assetLines(try decoder.decode([AssetRow].self, from: data))
@@ -155,6 +155,10 @@ enum HostCommands {
             if !payload.notInLibrary.isEmpty {
                 lines.append("\(payload.notInLibrary.count) selected item(s) are not in the library PhotoCTL reads")
             }
+            if let coverage = payload.coverage, payload.selected > 0 {
+                lines.append(pageLine(coverage, next: payload.nextCursor))
+            }
+            if let notice = payload.truncatedNotice { lines.append(notice) }
         case .info:
             let info = try decoder.decode(AssetDetail.self, from: data)
             lines = assetLines([info.row])
@@ -181,10 +185,9 @@ enum HostCommands {
     }
 
     /// Where a cursor page ended, and how to go on.
-    private static func pageLine(_ page: AssetPage) -> String {
-        let coverage = page.coverage
+    private static func pageLine(_ coverage: PageCoverage, next: String?) -> String {
         let through = coverage.through.map { " back to \($0)" } ?? ""
-        guard let next = page.nextCursor else {
+        guard let next else {
             return "end: read \(coverage.scanned) assets\(through); nothing more to read"
         }
         return "more: read \(coverage.scanned) assets\(through), stopped by \(coverage.stoppedBy). Next page: --cursor \(next)"
